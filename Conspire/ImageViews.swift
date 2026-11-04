@@ -173,6 +173,7 @@ private struct ImageControlView: View {
         ZStack(alignment: .bottomTrailing) {
             Color.clear
                 .contentShape(Rectangle())
+                .canvasPointer(store.cursor(over: .image))
                 .gesture(moveGesture)
                 .onTapGesture { local in
                     // Local coordinates inside the image's own frame are the
@@ -234,6 +235,7 @@ private struct ImageControlView: View {
                 y: WhiteboardStyle.imageResizeHandleSize / 2
             )
             .gesture(resizeGesture)
+            .canvasPointer(store.cursor(over: .imageResizeHandle))
     }
 
     @ViewBuilder
@@ -353,5 +355,8 @@ struct PinInteractionLayer: View {
                     }
                     .onEnded { _ in store.endPinGesture() }
             )
+            // The hit shape is the pins only, so the open hand marks exactly
+            // the dots you can move.
+            .canvasPointer(store.cursor(over: .pin))
     }
 }

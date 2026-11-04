@@ -43,6 +43,61 @@ struct ToolSymbolPair {
     func name(filled: Bool) -> String { filled ? self.filled : outline }
 }
 
+/// The tool in hand, riding along just below and right of the pointer.
+///
+/// The toolbar already says which tool is up, but while you are working your
+/// eyes are on the board and not on the toolbar — and the tools hand
+/// themselves back after one use, so which one is up changes under you. Only
+/// the tools that make something get a badge: the hand is the resting state,
+/// and a mark beside the pointer at all times is noise rather than news.
+///
+/// Drawn in the canvas layer, below the chrome, so it passes behind the glass
+/// panels rather than floating over them.
+struct CursorToolBadgeView: View {
+    @ObservedObject var store: WhiteboardStore
+    let viewportSize: CGSize
+
+    /// Below and right of the pointer's own hot spot, clear of the arrow.
+    private let offset = CGSize(width: 13, height: 15)
+    private let box: CGFloat = 16
+
+    private var badge: (symbol: String, colour: Color)? {
+        switch store.placementMode {
+        case .hand:
+            return nil
+        case .note:
+            return (ToolSymbolPair.note.filled, colour(WhiteboardStyle.noteBackgrounds, store.noteColourPicked))
+        case .string:
+            return (ToolSymbolPair.string.filled, colour(WhiteboardStyle.stringColors, store.stringColourPicked))
+        case .field:
+            return (ToolSymbolPair.field.filled, colour(WhiteboardStyle.fieldEdges, store.fieldColourPicked))
+        }
+    }
+
+    private func colour(_ palette: [Color], _ index: Int) -> Color {
+        palette.indices.contains(index) ? palette[index] : .primary
+    }
+
+    var body: some View {
+        // Not while typing: the pointer is nowhere near the work, and the badge
+        // would sit over the words.
+        if let badge, store.editingNoteID == nil {
+            Image(systemName: badge.symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(badge.colour)
+                // The colours are the tool's own, and some of them are pale
+                // against a pale note, so the badge carries its own edge.
+                .shadow(color: .black.opacity(0.5), radius: 1.5, y: 0.5)
+                .frame(width: box, height: box)
+                .position(
+                    x: min(max(store.cursorInRoot.x + offset.width, box / 2), viewportSize.width - box / 2),
+                    y: min(max(store.cursorInRoot.y + offset.height, box / 2), viewportSize.height - box / 2)
+                )
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 /// Shared chip metrics, so the hand and the swatch rows are the same pill.
 private struct ToolChipContainer: ViewModifier {
     func body(content: Content) -> some View {

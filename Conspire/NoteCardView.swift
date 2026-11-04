@@ -4,14 +4,12 @@
 //
 
 import SwiftUI
-import AppKit
 
 struct NoteCardView: View {
     @ObservedObject var store: WhiteboardStore
     let entry: NoteDrawEntry
     @FocusState private var isTextEditorFocused: Bool
     @State private var dragGestureActive = false
-    @State private var isDraggingWithGrabCursor = false
 
     private var text: String {
         store.activeNotesByID[entry.noteID]?.text ?? ""
@@ -43,6 +41,11 @@ struct NoteCardView: View {
 
     private var isBoardStackEntry: Bool {
         !entry.isCarried && !entry.isStampPlacementOverlay
+    }
+
+    /// A carried card and the words being typed are not things to pick up.
+    private var cursorTarget: CursorTarget {
+        (isBoardStackEntry && !isEditing) ? .note : .canvas
     }
 
     /// Fields this note sits inside. Read from the store's cache rather than
@@ -189,10 +192,6 @@ struct NoteCardView: View {
                             modifiers: InputModifiers.current()
                         ) {
                             dragGestureActive = true
-                            if !isDraggingWithGrabCursor {
-                                NSCursor.closedHand.push()
-                                isDraggingWithGrabCursor = true
-                            }
                         }
                     } else {
                         store.updateDrag(atRootPoint: value.location)
@@ -202,10 +201,6 @@ struct NoteCardView: View {
                     if dragGestureActive {
                         dragGestureActive = false
                         store.endDrag(atRootPoint: value.location)
-                    }
-                    if isDraggingWithGrabCursor {
-                        NSCursor.pop()
-                        isDraggingWithGrabCursor = false
                     }
                 }
         )
@@ -260,12 +255,10 @@ struct NoteCardView: View {
                 isTextEditorFocused = false
             }
         }
-        .onDisappear {
-            if isDraggingWithGrabCursor {
-                NSCursor.pop()
-                isDraggingWithGrabCursor = false
-            }
-        }
+        // The card knows it is being dragged before the store does — the drag
+        // gesture sets this on the frame it starts. The store owns every other
+        // case, so there is still one decision table.
+        .canvasPointer(dragGestureActive ? .grabbing : store.cursor(over: cursorTarget))
     }
 }
 

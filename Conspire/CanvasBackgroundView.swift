@@ -23,6 +23,9 @@ struct CanvasBackgroundView: View {
         .onTapGesture { location in
             store.handleBackgroundPrimaryTap(atRootPoint: location)
         }
+        // The bottom of the stack, so this is the canvas's own pointer and
+        // every layer above it can override for what it holds.
+        .canvasPointer(store.cursor(over: .canvas))
     }
 }
 

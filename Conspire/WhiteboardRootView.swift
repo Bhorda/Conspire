@@ -375,6 +375,8 @@ struct WhiteboardRootView: View {
                 )
                 .allowsHitTesting(false)
 
+                CursorToolBadgeView(store: store, viewportSize: proxy.size)
+
                 if let sid = store.selectedLinkID, let link = store.links[sid], let mid = store.path(for: link)?.approximateMidpoint() {
                     LinkInlineInspector(store: store, link: link)
                         .position(x: mid.x * store.canvasScale + store.pixelSnappedPan.width, y: mid.y * store.canvasScale + store.pixelSnappedPan.height)

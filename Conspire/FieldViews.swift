@@ -345,6 +345,9 @@ struct FieldDrawingLayer: View {
                         store.endFieldStroke()
                     }
             )
+            // This layer covers the notes while the pencil is up, so it has to
+            // carry the pencil too or the cards underneath would show theirs.
+            .canvasPointer(store.cursor(over: .canvas))
     }
 }
 
@@ -407,6 +410,10 @@ struct FieldInteractionLayer: View {
                         store.endFieldGesture()
                     }
             )
+            // Follows the hit shape, which is the fields themselves — so the
+            // open hand appears over an outline you could push and nowhere
+            // else.
+            .canvasPointer(store.cursor(over: .fieldOutline))
     }
 }
 
