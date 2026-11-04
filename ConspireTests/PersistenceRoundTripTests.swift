@@ -23,13 +23,6 @@ final class TemporaryStore {
     private(set) var service: WhiteboardPersistenceService
     private(set) var store: WhiteboardStore
 
-    static let schema: [any PersistentModel.Type] = [
-        ProjectEntity.self,
-        BoardEntity.self, NoteEntity.self, NoteGroupEntity.self,
-        LinkEntity.self, FieldEntity.self, ImageEntity.self, ImagePinEntity.self,
-        ImageResourceEntity.self, TextResourceEntity.self,
-    ]
-
     /// `bootstrap: false` leaves the store exactly as created, so a test can
     /// seed it to look like an older version before running the migration.
     init(bootstrap: Bool = true) throws {
@@ -68,8 +61,10 @@ final class TemporaryStore {
         return store.images.last
     }
 
+    /// The same call the app makes, migration plan included — so a test store
+    /// is on the same schema version by the same route.
     static func makeContainer(at url: URL) throws -> ModelContainer {
-        try ModelContainer(for: Schema(schema), configurations: ModelConfiguration(url: url))
+        try ConspireStore.container(at: url)
     }
 
     /// What a relaunch sees: a brand new container over the same file.

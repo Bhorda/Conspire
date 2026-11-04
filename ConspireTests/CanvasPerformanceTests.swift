@@ -15,13 +15,8 @@ import Testing
 
 @MainActor
 private func makeBoard(notes: Int) throws -> (WhiteboardStore, WhiteboardPersistenceService) {
-    let container = try ModelContainer(
-        for: ProjectEntity.self,
-             BoardEntity.self, NoteEntity.self, NoteGroupEntity.self,
-             LinkEntity.self, FieldEntity.self,
-             ImageEntity.self, ImagePinEntity.self,
-             ImageResourceEntity.self, TextResourceEntity.self,
-        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+    let container = try ConspireStore.container(
+        configuration: ModelConfiguration(isStoredInMemoryOnly: true)
     )
     let service = WhiteboardPersistenceService()
     service.configure(context: ModelContext(container))

@@ -13,14 +13,14 @@ import Testing
 struct SpaceMigrationTests {
 
     /// A store as it looked before spaces existed: boards with a nil
-    /// `projectID`. These tests are the ones standing between the user and a
+    /// `spaceID`. These tests are the ones standing between the user and a
     /// third data loss, so they work on a real file-backed store.
     private func legacyStore(boardNames: [String]) throws -> TemporaryStore {
         let temp = try TemporaryStore(bootstrap: false)
         let context = temp.service.context!
         for name in boardNames {
             let board = BoardEntity(name: name)
-            board.projectID = nil
+            board.spaceID = nil
             context.insert(board)
         }
         try context.save()
@@ -52,21 +52,21 @@ struct SpaceMigrationTests {
     @Test func migrationIsIdempotent() throws {
         let temp = try legacyStore(boardNames: ["Alpha", "Beta"])
         temp.service.bootstrap()
-        let projectID = temp.service.activeSpaceID
+        let spaceID = temp.service.activeSpaceID
 
         temp.service.bootstrap()
 
         #expect(temp.service.spaces.count == 1)
-        #expect(temp.service.activeSpaceID == projectID)
+        #expect(temp.service.activeSpaceID == spaceID)
         #expect(temp.service.boards.count == 2)
     }
 
     @Test func aBoardAlreadyInASpaceIsLeftAlone() throws {
         let temp = try TemporaryStore(bootstrap: false)
         let context = temp.service.context!
-        let keeper = ProjectEntity(name: "Keeper")
+        let keeper = SpaceEntity(name: "Keeper")
         context.insert(keeper)
-        context.insert(BoardEntity(name: "Mine", projectID: keeper.id))
+        context.insert(BoardEntity(name: "Mine", spaceID: keeper.id))
         try context.save()
 
         temp.service.bootstrap()
@@ -92,11 +92,11 @@ struct SpaceMigrationTests {
 
         let reread = try temp.reopen()
         let boards = try reread.fetch(FetchDescriptor<BoardEntity>())
-        let spaces = try reread.fetch(FetchDescriptor<ProjectEntity>())
+        let spaces = try reread.fetch(FetchDescriptor<SpaceEntity>())
 
         #expect(spaces.count == 1)
         #expect(boards.count == 2)
-        #expect(boards.allSatisfy { $0.projectID == spaces.first?.id })
+        #expect(boards.allSatisfy { $0.spaceID == spaces.first?.id })
     }
 }
 
@@ -172,7 +172,7 @@ struct SpaceScopingTests {
         #expect(temp.service.boards.allSatisfy { !doomedBoardIDs.contains($0.id) })
 
         let remaining = try temp.service.context!.fetch(FetchDescriptor<BoardEntity>())
-        #expect(remaining.allSatisfy { $0.projectID == keep })
+        #expect(remaining.allSatisfy { $0.spaceID == keep })
     }
 
     /// Fields, links, images and pins hang off a `boardID` rather than a

@@ -31,14 +31,10 @@ struct ConspireApp: App {
             url: directory.appending(path: "Conspire.store")
         )
         do {
-            return try ModelContainer(
-                for: ProjectEntity.self,
-                     BoardEntity.self, NoteEntity.self, NoteGroupEntity.self,
-                     LinkEntity.self, FieldEntity.self,
-                     ImageEntity.self, ImagePinEntity.self,
-                     ImageResourceEntity.self, TextResourceEntity.self,
-                configurations: configuration
-            )
+            // The models and the way across to them both come from
+            // `ConspireStore`, so this cannot drift out of step with the
+            // migration plan.
+            return try ConspireStore.container(configuration: configuration)
         } catch {
             fatalError("Could not open the Conspire store: \(error)")
         }

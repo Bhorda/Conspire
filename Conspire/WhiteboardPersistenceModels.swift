@@ -19,14 +19,18 @@ final class BoardEntity {
     /// Optional so adding it stays a lightweight migration. A board written
     /// before spaces existed has nil here and is adopted by the first
     /// space on load.
-    var projectID: UUID?
+    ///
+    /// `originalName` is the whole of what a property rename needs: SwiftData
+    /// maps the old column onto the new name and the rows come across
+    /// untouched.
+    @Attribute(originalName: "projectID") var spaceID: UUID?
     @Relationship(deleteRule: .cascade, inverse: \NoteEntity.board) var notes: [NoteEntity]
     @Relationship(deleteRule: .cascade, inverse: \NoteGroupEntity.board) var groups: [NoteGroupEntity]
 
-    init(id: UUID = UUID(), name: String, projectID: UUID? = nil) {
+    init(id: UUID = UUID(), name: String, spaceID: UUID? = nil) {
         self.id = id
         self.name = name
-        self.projectID = projectID
+        self.spaceID = spaceID
         self.createdAt = .now
         self.updatedAt = .now
         self.lastOpenedAt = .now

@@ -10,30 +10,34 @@ import SwiftData
 ///
 /// A space is what gives "shared" a boundary: its boards can draw on the same
 /// resources, and a resource belongs to exactly one space. Boards reference it
-/// by a plain `projectID` rather than a SwiftData relationship, matching how
+/// by a plain `spaceID` rather than a SwiftData relationship, matching how
 /// fields, links and images are already scoped to a board.
 ///
-/// **Still called `ProjectEntity`, and its boards still carry a `projectID`.**
-/// Spaces were called projects, and SwiftData takes the entity's name and its
-/// property names from this declaration — renaming either is a schema change
-/// that needs a migration plan to carry the existing rows across. The only copy
-/// of anybody's boards is the one on their own disk, so the names in the store
-/// stay as they are and the rest of the app speaks of spaces. The persistence
-/// layer is the one place allowed to use the old words.
+/// This was `ProjectEntity`, and the store on anybody's disk still has a table
+/// by that name until `ConspireMigrationPlan` copies it across — see
+/// `SchemaMigration.swift` for why that one cannot be a rename.
 @Model
-final class ProjectEntity {
+final class SpaceEntity {
     @Attribute(.unique) var id: UUID
     var name: String
     var createdAt: Date
     var updatedAt: Date
     var lastOpenedAt: Date
 
-    init(id: UUID = UUID(), name: String) {
+    /// The dates are parameters so the migration can carry a space's own
+    /// history across rather than stamping everything as new.
+    init(
+        id: UUID = UUID(),
+        name: String,
+        createdAt: Date = .now,
+        updatedAt: Date = .now,
+        lastOpenedAt: Date = .now
+    ) {
         self.id = id
         self.name = name
-        self.createdAt = .now
-        self.updatedAt = .now
-        self.lastOpenedAt = .now
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.lastOpenedAt = lastOpenedAt
     }
 }
 

@@ -17,7 +17,7 @@ import SwiftData
 @Model
 final class ImageResourceEntity {
     @Attribute(.unique) var id: UUID
-    var projectID: UUID
+    @Attribute(originalName: "projectID") var spaceID: UUID
     var name: String
     /// What was imported, untouched, so a resample always has something better
     /// to go back to than what is currently on screen.
@@ -36,7 +36,7 @@ final class ImageResourceEntity {
 
     init(
         id: UUID = UUID(),
-        projectID: UUID,
+        spaceID: UUID,
         name: String,
         originalData: Data,
         displayData: Data,
@@ -48,7 +48,7 @@ final class ImageResourceEntity {
         updatedAt: Date = .now
     ) {
         self.id = id
-        self.projectID = projectID
+        self.spaceID = spaceID
         self.name = name
         self.originalData = originalData
         self.displayData = displayData
@@ -71,7 +71,7 @@ final class ImageResourceEntity {
 @Model
 final class TextResourceEntity {
     @Attribute(.unique) var id: UUID
-    var projectID: UUID
+    @Attribute(originalName: "projectID") var spaceID: UUID
     var text: String
     /// Unused by the UI for now. A codebook wants grouping and "this code is
     /// always blue", and adding a column later is the expensive part.
@@ -82,7 +82,7 @@ final class TextResourceEntity {
 
     init(
         id: UUID = UUID(),
-        projectID: UUID,
+        spaceID: UUID,
         text: String,
         category: String? = nil,
         colour: Int? = nil,
@@ -90,7 +90,7 @@ final class TextResourceEntity {
         updatedAt: Date = .now
     ) {
         self.id = id
-        self.projectID = projectID
+        self.spaceID = spaceID
         self.text = text
         self.category = category
         self.colour = colour

@@ -69,8 +69,8 @@ final class WhiteboardPersistenceService: ObservableObject {
         }
         refreshBoards()
 
-        if boards.isEmpty, let projectID = activeSpaceID {
-            context.insert(BoardEntity(name: "Untitled", projectID: projectID))
+        if boards.isEmpty, let spaceID = activeSpaceID {
+            context.insert(BoardEntity(name: "Untitled", spaceID: spaceID))
             try? context.save()
             refreshBoards()
         }
@@ -84,13 +84,13 @@ final class WhiteboardPersistenceService: ObservableObject {
     /// Boards written before spaces existed have no space. They are all
     /// adopted by one, created if there is none.
     ///
-    /// Idempotent and keyed on `projectID == nil`, so running it again does
+    /// Idempotent and keyed on `spaceID == nil`, so running it again does
     /// nothing, and it only ever *adds* a reference — no board is moved,
     /// renamed or removed.
     private func adoptSpacelessBoards() {
         guard let context else { return }
         let orphans = (try? context.fetch(
-            FetchDescriptor<BoardEntity>(predicate: #Predicate { $0.projectID == nil })
+            FetchDescriptor<BoardEntity>(predicate: #Predicate { $0.spaceID == nil })
         )) ?? []
 
         let space = fetchMostRecentSpace() ?? insertSpace(named: "My Space")
@@ -100,20 +100,20 @@ final class WhiteboardPersistenceService: ObservableObject {
             return
         }
         for board in orphans {
-            board.projectID = space.id
+            board.spaceID = space.id
         }
         try? context.save()
         refreshSpaces()
     }
 
-    private func insertSpace(named name: String) -> ProjectEntity {
-        let space = ProjectEntity(name: name)
+    private func insertSpace(named name: String) -> SpaceEntity {
+        let space = SpaceEntity(name: name)
         context?.insert(space)
         try? context?.save()
         return space
     }
 
-    private func setActiveSpace(_ space: ProjectEntity) {
+    private func setActiveSpace(_ space: SpaceEntity) {
         activeSpaceID = space.id
         activeSpaceName = space.name
     }
@@ -123,7 +123,7 @@ final class WhiteboardPersistenceService: ObservableObject {
         let space = insertSpace(named: nextUntitledName(among: spaces.map(\.name), stem: "Space"))
         setActiveSpace(space)
         // A space with no boards has nothing to show, so it starts with one.
-        context.insert(BoardEntity(name: "Untitled", projectID: space.id))
+        context.insert(BoardEntity(name: "Untitled", spaceID: space.id))
         try? context.save()
         refreshSpaces()
         refreshBoards()
@@ -180,30 +180,29 @@ final class WhiteboardPersistenceService: ObservableObject {
 
     func spaceCount() -> Int { spaces.count }
 
-    private func fetchSpace(id: UUID) -> ProjectEntity? {
+    private func fetchSpace(id: UUID) -> SpaceEntity? {
         guard let context else { return nil }
-        let predicate = #Predicate<ProjectEntity> { $0.id == id }
-        return try? context.fetch(FetchDescriptor<ProjectEntity>(predicate: predicate)).first
+        let predicate = #Predicate<SpaceEntity> { $0.id == id }
+        return try? context.fetch(FetchDescriptor<SpaceEntity>(predicate: predicate)).first
     }
 
-    private func fetchMostRecentSpace() -> ProjectEntity? {
+    private func fetchMostRecentSpace() -> SpaceEntity? {
         guard let context else { return nil }
         return try? context.fetch(
-            FetchDescriptor<ProjectEntity>(sortBy: [SortDescriptor(\.lastOpenedAt, order: .reverse)])
+            FetchDescriptor<SpaceEntity>(sortBy: [SortDescriptor(\.lastOpenedAt, order: .reverse)])
         ).first
     }
 
     private func boards(inSpace spaceID: UUID) -> [BoardEntity] {
         guard let context else { return [] }
-        // `projectID` is the stored column; see `ProjectEntity`.
-        let predicate = #Predicate<BoardEntity> { $0.projectID == spaceID }
+        let predicate = #Predicate<BoardEntity> { $0.spaceID == spaceID }
         return (try? context.fetch(FetchDescriptor<BoardEntity>(predicate: predicate))) ?? []
     }
 
     private func refreshSpaces() {
         guard let context else { return }
         let list = (try? context.fetch(
-            FetchDescriptor<ProjectEntity>(sortBy: [SortDescriptor(\.lastOpenedAt, order: .reverse)])
+            FetchDescriptor<SpaceEntity>(sortBy: [SortDescriptor(\.lastOpenedAt, order: .reverse)])
         )) ?? []
         spaces = list.map { space in
             SpaceSummary(
@@ -236,8 +235,8 @@ final class WhiteboardPersistenceService: ObservableObject {
     }
 
     func createBoard() {
-        guard let context, let projectID = activeSpaceID else { return }
-        let board = BoardEntity(name: nextUntitledName(), projectID: projectID)
+        guard let context, let spaceID = activeSpaceID else { return }
+        let board = BoardEntity(name: nextUntitledName(), spaceID: spaceID)
         context.insert(board)
         try? context.save()
         refreshBoards()
@@ -394,10 +393,10 @@ final class WhiteboardPersistenceService: ObservableObject {
     @discardableResult
     private func adoptNoteIntoLibrary(_ note: NoteEntity, text: String) -> TextResourceEntity? {
         guard let context,
-              let projectID = note.board?.projectID,
+              let spaceID = note.board?.spaceID,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
-        let resource = TextResourceEntity(projectID: projectID, text: text)
+        let resource = TextResourceEntity(spaceID: spaceID, text: text)
         context.insert(resource)
         note.textResourceID = resource.id
         return resource
@@ -410,9 +409,9 @@ final class WhiteboardPersistenceService: ObservableObject {
     /// leave a note out of the library until the next one.
     @discardableResult
     func adoptNotesIntoLibrary() -> Int {
-        guard let context, let projectID = activeSpaceID else { return 0 }
+        guard let context, let spaceID = activeSpaceID else { return 0 }
         let boards = (try? context.fetch(
-            FetchDescriptor<BoardEntity>(predicate: #Predicate { $0.projectID == projectID })
+            FetchDescriptor<BoardEntity>(predicate: #Predicate { $0.spaceID == spaceID })
         )) ?? []
 
         var adopted = 0
@@ -562,9 +561,9 @@ final class WhiteboardPersistenceService: ObservableObject {
     }
 
     private func fetchMostRecentBoard() -> BoardEntity? {
-        guard let context, let projectID = activeSpaceID else { return nil }
+        guard let context, let spaceID = activeSpaceID else { return nil }
         var descriptor = FetchDescriptor<BoardEntity>(
-            predicate: #Predicate { $0.projectID == projectID },
+            predicate: #Predicate { $0.spaceID == spaceID },
             sortBy: [SortDescriptor(\.lastOpenedAt, order: .reverse)]
         )
         descriptor.fetchLimit = 1
@@ -588,12 +587,12 @@ final class WhiteboardPersistenceService: ObservableObject {
     }
 
     private func refreshBoards() {
-        guard let context, let projectID = activeSpaceID else {
+        guard let context, let spaceID = activeSpaceID else {
             boards = []
             return
         }
         let list = (try? context.fetch(FetchDescriptor<BoardEntity>(
-            predicate: #Predicate { $0.projectID == projectID },
+            predicate: #Predicate { $0.spaceID == spaceID },
             sortBy: [SortDescriptor(\.lastOpenedAt, order: .reverse)]
         ))) ?? []
         boards = list.map {

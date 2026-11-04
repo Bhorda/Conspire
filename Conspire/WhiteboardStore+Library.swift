@@ -19,7 +19,7 @@ extension WhiteboardStore {
     // MARK: - Loading
 
     func loadLibraryForActiveSpace() {
-        guard let context = persistence?.context, let projectID = activeSpaceID else {
+        guard let context = persistence?.context, let spaceID = activeSpaceID else {
             imageResources = []
             textResources = []
             imageThumbnails = [:]
@@ -29,13 +29,13 @@ extension WhiteboardStore {
         // Notes written before the library existed join it here.
         persistence?.adoptNotesIntoLibrary()
 
-        let imagePredicate = #Predicate<ImageResourceEntity> { $0.projectID == projectID }
+        let imagePredicate = #Predicate<ImageResourceEntity> { $0.spaceID == spaceID }
         let imageRows = (try? context.fetch(
             FetchDescriptor<ImageResourceEntity>(predicate: imagePredicate)
         )) ?? []
         imageResources = imageRows.map { $0.toResource() }.sorted { $0.createdAt > $1.createdAt }
 
-        let textPredicate = #Predicate<TextResourceEntity> { $0.projectID == projectID }
+        let textPredicate = #Predicate<TextResourceEntity> { $0.spaceID == spaceID }
         let textRows = (try? context.fetch(
             FetchDescriptor<TextResourceEntity>(predicate: textPredicate)
         )) ?? []
@@ -66,8 +66,8 @@ extension WhiteboardStore {
     /// Reloads only the text items and their counts — what changes when a note
     /// joins the library, or notes are duplicated or deleted.
     func reloadTextResources() {
-        guard let context = persistence?.context, let projectID = activeSpaceID else { return }
-        let predicate = #Predicate<TextResourceEntity> { $0.projectID == projectID }
+        guard let context = persistence?.context, let spaceID = activeSpaceID else { return }
+        let predicate = #Predicate<TextResourceEntity> { $0.spaceID == spaceID }
         let rows = (try? context.fetch(
             FetchDescriptor<TextResourceEntity>(predicate: predicate)
         )) ?? []
@@ -157,9 +157,9 @@ extension WhiteboardStore {
     /// bytes could not be read.
     @discardableResult
     func addImageResource(_ prepared: PreparedImage, name: String) -> ImageResource? {
-        guard let context = persistence?.context, let projectID = activeSpaceID else { return nil }
+        guard let context = persistence?.context, let spaceID = activeSpaceID else { return nil }
         let entity = ImageResourceEntity(
-            projectID: projectID,
+            spaceID: spaceID,
             name: name,
             originalData: prepared.originalData,
             displayData: prepared.displayData,
@@ -229,8 +229,8 @@ extension WhiteboardStore {
 
     @discardableResult
     func addTextResource(_ text: String) -> TextResource? {
-        guard let context = persistence?.context, let projectID = activeSpaceID else { return nil }
-        let entity = TextResourceEntity(projectID: projectID, text: text)
+        guard let context = persistence?.context, let spaceID = activeSpaceID else { return nil }
+        let entity = TextResourceEntity(spaceID: spaceID, text: text)
         context.insert(entity)
         try? context.save()
         let resource = entity.toResource()
@@ -316,7 +316,7 @@ extension WhiteboardStore {
     /// Every note made from a text resource. A note's world position comes from
     /// the group holding it, which is why the group blobs have to be decoded.
     func textUses(of resourceID: UUID) -> [ResourceUse] {
-        guard let context = persistence?.context, let projectID = activeSpaceID else { return [] }
+        guard let context = persistence?.context, let spaceID = activeSpaceID else { return [] }
         let target = resourceID
         let notes = (try? context.fetch(
             FetchDescriptor<NoteEntity>(predicate: #Predicate { $0.textResourceID == target })
@@ -324,7 +324,7 @@ extension WhiteboardStore {
         guard !notes.isEmpty else { return [] }
 
         let boards = (try? context.fetch(
-            FetchDescriptor<BoardEntity>(predicate: #Predicate { $0.projectID == projectID })
+            FetchDescriptor<BoardEntity>(predicate: #Predicate { $0.spaceID == spaceID })
         )) ?? []
 
         var uses: [ResourceUse] = []
@@ -356,9 +356,9 @@ extension WhiteboardStore {
     }
 
     private func boardNames() -> [UUID: String] {
-        guard let context = persistence?.context, let projectID = activeSpaceID else { return [:] }
+        guard let context = persistence?.context, let spaceID = activeSpaceID else { return [:] }
         let boards = (try? context.fetch(
-            FetchDescriptor<BoardEntity>(predicate: #Predicate { $0.projectID == projectID })
+            FetchDescriptor<BoardEntity>(predicate: #Predicate { $0.spaceID == spaceID })
         )) ?? []
         return Dictionary(uniqueKeysWithValues: boards.map { ($0.id, $0.name) })
     }
