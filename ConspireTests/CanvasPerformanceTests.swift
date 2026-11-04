@@ -82,6 +82,30 @@ struct CanvasPerformanceTests {
         }
     }
 
+    /// One frame of a clay drag. The brush rebuilds its falloff and runs 32
+    /// relaxation passes over the arc every frame, so this is the number that
+    /// says whether ironing as you pull is affordable.
+    @Test @MainActor func costOfOneClayDragFrame() throws {
+        let (store, _) = try makeBoard(notes: 30)
+        store.fields = [Field(ring: blob(0, 0, 420), colourIndex: 0, label: "Big")]
+        let field = store.fields[0]
+        store.fieldBrushRadius = WhiteboardStyle.fieldBrushDefault
+        perfLog("[perf] clay drag (\(field.ring.count)-point ring, \(WhiteboardStyle.fieldClayRelaxPasses) Taubin pairs)")
+
+        let grab = field.ring[10]
+        store.beginFieldGesture(atRoot: store.worldToRootForTests(grab))
+        var i = 0.0
+        measure("updateFieldGesture (one frame)", iterations: 200) {
+            i += 1
+            store.updateFieldGesture(
+                atRoot: store.worldToRootForTests(
+                    CGPoint(x: grab.x + i.truncatingRemainder(dividingBy: 90), y: grab.y)
+                )
+            )
+        }
+        store.endFieldGesture()
+    }
+
     /// Field membership, recomputed inside view bodies on every render.
     @Test @MainActor func costOfFieldMembershipPerFrame() throws {
         let (store, _) = try makeBoard(notes: 30)

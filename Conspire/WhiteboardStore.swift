@@ -197,6 +197,10 @@ final class WhiteboardStore: ObservableObject {
     @Published var fieldColourPicked: Int = 0
     @Published var selectedFieldID: UUID?
     @Published var fieldReshapeMode: FieldReshapeMode = .clay
+    /// Shift: a shorter clay handle, for picking at one spot. Published rather
+    /// than read from the event flags, so the hover highlight shows the shorter
+    /// arc the moment the key goes down, without waiting for the mouse to move.
+    @Published var isFieldPrecisionHeld: Bool = false
     @Published var fieldBrushRadius: CGFloat = WhiteboardStyle.fieldBrushDefault
     @Published var fieldJoinSoftness: CGFloat = WhiteboardStyle.fieldJoinDefault
     @Published var fieldTidyPasses: Int = WhiteboardStyle.fieldTidyDefault
@@ -1613,6 +1617,12 @@ final class WhiteboardStore: ObservableObject {
         let tl = worldToRoot(CGPoint(x: w.minX, y: w.minY))
         let br = worldToRoot(CGPoint(x: w.maxX, y: w.maxY))
         return CGRect(x: min(tl.x, br.x), y: min(tl.y, br.y), width: abs(br.x - tl.x), height: abs(br.y - tl.y))
+    }
+
+    /// `worldToRoot` is private; a measurement needs to hand the field gesture
+    /// root points for known world ones.
+    func worldToRootForTests(_ worldPoint: CGPoint) -> CGPoint {
+        worldToRoot(worldPoint)
     }
 
     private func worldToRoot(_ worldPoint: CGPoint) -> CGPoint {

@@ -27,7 +27,11 @@ struct FieldEdgeHover: Equatable {
 struct FieldGesture {
     enum Kind {
         /// Push/pull with an arc-length falloff.
-        case clay(weights: [CGFloat])
+        ///
+        /// The grabbed point rather than the weights it implies, because the
+        /// handle's length can change mid-drag — Shift shortens it — so the
+        /// falloff is rebuilt each frame from here.
+        case clay(near: FieldGeometry.Nearest)
         /// Drag one control handle; influence tapers to its neighbours.
         case handle(index: Int, stride: Int)
         /// Translate the whole field, optionally carrying its notes.
@@ -146,7 +150,7 @@ extension WhiteboardStore {
             switch fieldReshapeMode {
             case .clay:
                 let influence = FieldGeometry.arcInfluence(
-                    ring: field.ring, near: near, radius: fieldBrushRadius
+                    ring: field.ring, near: near, radius: effectiveFieldBrushRadius
                 )
                 found = FieldEdgeHover(
                     fieldID: field.id,
@@ -273,6 +277,14 @@ extension WhiteboardStore {
         "Field \(fields.count + 1)"
     }
 
+    /// The handle's length right now. Shift shortens it, and the highlight
+    /// shows that before you commit to a drag.
+    var effectiveFieldBrushRadius: CGFloat {
+        isFieldPrecisionHeld
+            ? fieldBrushRadius * WhiteboardStyle.fieldPrecisionBrushFactor
+            : fieldBrushRadius
+    }
+
     // MARK: - Reshape / move (hand)
 
     func beginFieldGesture(atRoot rootPoint: CGPoint) {
@@ -289,14 +301,21 @@ extension WhiteboardStore {
             selectField(field.id)
             switch fieldReshapeMode {
             case .clay:
-                let influence = FieldGeometry.arcInfluence(
-                    ring: field.ring, near: near, radius: fieldBrushRadius
+                // Even spacing first. The handle's length is measured in arc
+                // length, so a stretch of ring left uneven by earlier edits
+                // covered far fewer points than its radius suggested — the
+                // falloff was then squeezed into those few points and bent the
+                // arc sharply right where it was being pulled. Resampling costs
+                // nothing and the drag ends with a resample anyway.
+                let base = FieldGeometry.resampleClosed(
+                    field.ring, spacing: FieldGeometry.ringSpacing
                 )
+                guard let baseNear = FieldGeometry.nearest(on: base, to: world) else { return }
                 fieldGesture = FieldGesture(
-                    kind: .clay(weights: influence.weights),
+                    kind: .clay(near: baseNear),
                     fieldID: field.id,
                     startWorld: world,
-                    baseRing: field.ring
+                    baseRing: base
                 )
             case .handles:
                 let handles = FieldGeometry.handleIndices(field.ring)
@@ -340,11 +359,23 @@ extension WhiteboardStore {
         if dx != 0 || dy != 0 { gesture.didChange = true }
 
         switch gesture.kind {
-        case .clay(let weights):
-            fields[index].ring = gesture.baseRing.enumerated().map { i, p in
-                let w = i < weights.count ? weights[i] : 0
-                return CGPoint(x: p.x + dx * w, y: p.y + dy * w)
-            }
+        case .clay(let near):
+            // Rebuilt every frame, not captured at the start: Shift can shorten
+            // the handle in the middle of a drag.
+            let radius = effectiveFieldBrushRadius
+            let influence = FieldGeometry.arcInfluence(
+                ring: gesture.baseRing, near: near, radius: radius
+            )
+            // A nudge leaves the arc as it is; pulling it by the handle's own
+            // length irons it out completely.
+            let pull = min(1, hypot(dx, dy) / max(radius, 0.0001))
+            fields[index].ring = FieldGeometry.claySculpt(
+                baseRing: gesture.baseRing,
+                weights: influence.weights,
+                delta: CGSize(width: dx, height: dy),
+                relaxation: pull,
+                passes: WhiteboardStyle.fieldClayRelaxPasses
+            )
 
         case .handle(let handleIndex, let stride):
             let n = gesture.baseRing.count

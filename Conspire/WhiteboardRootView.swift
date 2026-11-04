@@ -672,6 +672,9 @@ struct WhiteboardRootView: View {
             store.canvasPan = persistence.activeCanvasPan
             store.canvasScale = persistence.activeCanvasScale
         }
+        .onChange(of: shiftHeld) { _, held in
+            store.isFieldPrecisionHeld = held
+        }
         .onChange(of: store.canvasPan) { _, pan in
             persistence.setCanvasPan(pan)
         }
@@ -820,7 +823,10 @@ private struct CursorModifierFollowView: View {
                 }
             }
             .frame(width: indicatorWidth, alignment: .leading)
-            .foregroundStyle(.blue)
+            // White, with a shadow to carry it over a light note or a picture:
+            // the blue read as a control rather than as a reading of the keys.
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.55), radius: 1.5, y: 0.5)
             .position(x: indicatorX, y: indicatorY)
         }
     }

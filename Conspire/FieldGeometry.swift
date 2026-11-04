@@ -193,16 +193,61 @@ enum FieldGeometry {
         guard n > 2 else { return p }
         p.move(to: ring[0])
         for i in 0..<n {
-            let p0 = ring[(i - 1 + n) % n]
-            let p1 = ring[i]
-            let p2 = ring[(i + 1) % n]
-            let p3 = ring[(i + 2) % n]
-            let c1 = CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6)
-            let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
-            p.addCurve(to: p2, control1: c1, control2: c2)
+            let segment = bezierControls(ring, at: i)
+            p.addCurve(to: segment.end, control1: segment.c1, control2: segment.c2)
         }
         p.closeSubpath()
         return p
+    }
+
+    /// The cubic Bézier standing in for one Catmull-Rom segment.
+    ///
+    /// **Centripetal**, not uniform. The uniform form — `p1 + (p2 - p0) / 6` —
+    /// estimates the tangent from the straight line between the neighbours and
+    /// takes no account of how far away they are. Where two ring points sit
+    /// close together and the next one is far off, which is exactly what a clay
+    /// pull makes, that estimate is long enough to carry the control point past
+    /// the end of its own segment: the curve doubles back, and what you see is
+    /// a spike. Weighting each tangent by the distance to its neighbour
+    /// (`√` of it, which is what makes this centripetal) is the standard cure,
+    /// and is provably free of cusps and self-intersections within a segment.
+    ///
+    /// With even spacing the two agree exactly, so nothing changes for a ring
+    /// that has just been resampled.
+    static func bezierControls(
+        _ ring: FieldRing, at i: Int
+    ) -> (c1: CGPoint, c2: CGPoint, end: CGPoint) {
+        let n = ring.count
+        let p0 = ring[(i - 1 + n) % n]
+        let p1 = ring[i]
+        let p2 = ring[(i + 1) % n]
+        let p3 = ring[(i + 2) % n]
+
+        // α = 0.5. A coincident pair has no direction to offer, so it falls
+        // back to 1 and that knot contributes the uniform estimate.
+        func knot(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+            let d = sqrt(distance(a, b))
+            return d > epsilon ? d : 1
+        }
+        let d1 = knot(p0, p1)
+        let d2 = knot(p1, p2)
+        let d3 = knot(p2, p3)
+
+        let a = d1 * d1, b = d2 * d2, c = d3 * d3
+        let nTerm = 2 * a + 3 * d1 * d2 + b
+        let mTerm = 2 * c + 3 * d3 * d2 + b
+        let left = 3 * d1 * (d1 + d2)
+        let right = 3 * d3 * (d3 + d2)
+
+        let c1 = CGPoint(
+            x: (a * p2.x - b * p0.x + nTerm * p1.x) / left,
+            y: (a * p2.y - b * p0.y + nTerm * p1.y) / left
+        )
+        let c2 = CGPoint(
+            x: (c * p1.x - b * p3.x + mTerm * p2.x) / right,
+            y: (c * p1.y - b * p3.y + mTerm * p2.y) / right
+        )
+        return (c1: c1, c2: c2, end: p2)
     }
 
     private static func segmentsCross(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ d: CGPoint) -> Bool {
@@ -551,6 +596,78 @@ enum FieldGeometry {
             }
         }
         return ArcInfluence(weights: weights, indices: orderArc(affected, count: n))
+    }
+
+    /// Push or pull an arc of the outline, ironing it out as it goes.
+    ///
+    /// Translating the arc by the falloff alone carried every wobble in it
+    /// along unchanged — so a pair of small peaks next to each other came out
+    /// of a pull as the same pair of peaks, further from the middle and more
+    /// obvious. Inside the arc the outline is also relaxed towards its own
+    /// local average, by the same falloff and by how far it has been pulled: a
+    /// nudge keeps what is there, a proper pull irons it flat.
+    ///
+    /// The relaxation is Taubin's pair of passes — shrink, then inflate — and
+    /// not repeated averaging. Plain averaging walks every point towards the
+    /// middle of its neighbours and so towards the middle of the shape, which
+    /// over a few passes reads as the field deflating under the cursor. The
+    /// second pass of each pair pushes back out by slightly more, which leaves
+    /// the smoothing and cancels the shrink.
+    static func claySculpt(
+        baseRing: FieldRing,
+        weights: [CGFloat],
+        delta: CGSize,
+        relaxation: CGFloat,
+        passes: Int
+    ) -> FieldRing {
+        var ring = baseRing.enumerated().map { i, p in
+            let w = i < weights.count ? weights[i] : 0
+            return CGPoint(x: p.x + delta.width * w, y: p.y + delta.height * w)
+        }
+        let n = ring.count
+        guard passes > 0, relaxation > epsilon, n > 3 else { return ring }
+
+        // λ then μ, Taubin's values: |μ| > λ, so the pair is smoothing-neutral
+        // in volume.
+        let lambda: CGFloat = 0.5
+        let mu: CGFloat = -0.53
+
+        // Only the handle's own points, and one spare buffer for all the
+        // passes. Everything outside the handle has weight zero and never
+        // moves, so both buffers hold the same values there throughout — which
+        // is what makes writing only these indices safe, and what keeps 32
+        // passes off the rest of the ring.
+        let affected = (0..<n).filter { (($0 < weights.count) ? weights[$0] : 0) > epsilon }
+        guard !affected.isEmpty else { return ring }
+        var next = ring
+
+        // Evenly across the whole handle, not by the pull's falloff.
+        //
+        // The falloff is `(1 - t²)²`, squared so the pulled arc leaves the rest
+        // of the outline with a soft shoulder instead of a kink. Weighting the
+        // smoothing by that same curve left the peaks near the ends of the
+        // handle almost untouched — and those are the ones that showed, because
+        // a run of peaks makes the ring's own spacing uneven and the handle then
+        // spans far fewer points than its radius suggests. Smoothing has no
+        // seam to worry about: it takes out the high frequencies and leaves the
+        // position where it is. So the rule is the one the highlight already
+        // draws — the arc under the cursor is what gets ironed, and how hard is
+        // set by how far it is pulled.
+        for pass in 0..<(passes * 2) {
+            let strength = relaxation * (pass.isMultiple(of: 2) ? lambda : mu)
+            for i in affected {
+                let a = ring[(i - 1 + n) % n]
+                let c = ring[(i + 1) % n]
+                let midX = (a.x + c.x) / 2
+                let midY = (a.y + c.y) / 2
+                next[i] = CGPoint(
+                    x: ring[i].x + (midX - ring[i].x) * strength,
+                    y: ring[i].y + (midY - ring[i].y) * strength
+                )
+            }
+            swap(&ring, &next)
+        }
+        return ring
     }
 
     /// Put affected indices in walk order starting at the run's first point.

@@ -64,6 +64,20 @@ enum WhiteboardStyle {
     /// Smoothing passes applied to a freshly drawn stroke.
     static let fieldTidyRange: ClosedRange<Double> = 0...6
     static let fieldTidyDefault: Int = 3
+
+    /// Taubin pairs run over the clay arc while it is being pulled.
+    ///
+    /// High, deliberately. Each pair takes about a quarter out of a wiggle four
+    /// points long, which is what a run of peaks becomes once the ring has been
+    /// evenly spaced — so a handful of passes left a visible ripple. Sixteen
+    /// brings a pulled spiky arc to the same turning as a pulled clean one;
+    /// past that it stops improving. Thirty-two passes over a few dozen points
+    /// is nothing to compute, and how hard it actually irons is set by how far
+    /// the arc is pulled, not by this.
+    static let fieldClayRelaxPasses: Int = 16
+    /// Shift shortens the handle to this fraction of the brush, for picking at
+    /// one spot without the rest of the arc coming with it.
+    static let fieldPrecisionBrushFactor: CGFloat = 0.3
     
     static let canvasBackground = Color.black.opacity(0.01)
 
