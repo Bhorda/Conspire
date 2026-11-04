@@ -283,7 +283,7 @@ struct LibraryPerformanceTests {
             board.notes.append(note)
         }
         try temp.service.context!.save()
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
 
         let target = board.notes.first!.id
         var n = 0
@@ -304,7 +304,7 @@ struct LibraryPerformanceTests {
             board.notes.append(note)
         }
         try temp.service.context!.save()
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
         let ids = temp.store.textResources.map(\.id)
 
         measure("use count x 60 notes (one frame)", iterations: 200) {
@@ -321,7 +321,7 @@ struct LibraryPerformanceTests {
             board.notes.append(note)
         }
         try temp.service.context!.save()
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
 
         measure("rebuildTextUseCounts (on change only)", iterations: 40) {
             temp.store.rebuildTextUseCounts()

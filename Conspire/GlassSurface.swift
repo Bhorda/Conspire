@@ -28,39 +28,31 @@ struct GlassPanel: ViewModifier {
     @AppStorage("useGlassPanels") private var useGlassPanels: Bool = true
     /// macOS dims chrome in windows that are not frontmost.
     @Environment(\.appearsActive) private var appearsActive
-    /// Whether the canvas is moving under this panel right now.
-    @Environment(\.canvasIsMoving) private var canvasIsMoving
 
     var cornerRadius: CGFloat = WhiteboardStyle.panelCornerRadius
 
     func body(content: Content) -> some View {
         content
             .containerShape(.rect(cornerRadius: cornerRadius))
-            .modifier(
-                PanelSurface(
-                    cornerRadius: cornerRadius,
-                    // Blur is the one thing here that cannot be cached while
-                    // the backdrop changes, so it stands down for the gesture.
-                    glass: useGlassPanels && !canvasIsMoving
-                )
-            )
+            .modifier(PanelSurface(cornerRadius: cornerRadius, glass: useGlassPanels))
             .opacity(appearsActive ? 1 : WhiteboardStyle.inactiveChromeOpacity)
     }
 }
 
-private struct CanvasIsMovingKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    /// Set once at the root from `WhiteboardStore.isCanvasMoving`, so every
-    /// panel can stand its blur down without each one observing the store.
-    var canvasIsMoving: Bool {
-        get { self[CanvasIsMovingKey.self] }
-        set { self[CanvasIsMovingKey.self] = newValue }
-    }
-}
-
+/// One surface or the other, and the choice does not change while the app is
+/// running.
+///
+/// It used to: panels dropped their blur while the canvas was being panned or
+/// zoomed, on the grounds that blur over a moving backdrop is the one thing
+/// here that cannot be cached. The cost of that turned out to be far worse than
+/// the saving. Swapping between the two branches of an `if` gives the panel a
+/// new identity, which threw away the `@State` of everything inside it — so the
+/// library's search text and open tab reset every time the board was moved —
+/// and the crossfade between the two surfaces read as the panel flashing.
+///
+/// If blur over a pinch ever does need dealing with, it has to be done without
+/// restructuring the view tree: a constant surface whose material changes, not
+/// a different branch.
 private struct PanelSurface: ViewModifier {
     let cornerRadius: CGFloat
     let glass: Bool
@@ -68,9 +60,7 @@ private struct PanelSurface: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if glass {
-            content
-                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
-                .transition(.opacity)
+            content.glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
         } else {
             content.background(
                 RoundedRectangle(cornerRadius: cornerRadius)
@@ -148,12 +138,11 @@ extension View {
 struct GlassCapsule: ViewModifier {
     @AppStorage("useGlassPanels") private var useGlassPanels: Bool = true
     @Environment(\.appearsActive) private var appearsActive
-    @Environment(\.canvasIsMoving) private var canvasIsMoving
 
     func body(content: Content) -> some View {
         content
             .containerShape(.capsule)
-            .modifier(CapsuleSurface(glass: useGlassPanels && !canvasIsMoving))
+            .modifier(CapsuleSurface(glass: useGlassPanels))
             .opacity(appearsActive ? 1 : WhiteboardStyle.inactiveChromeOpacity)
     }
 }

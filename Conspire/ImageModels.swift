@@ -11,7 +11,7 @@ import SwiftData
 ///
 /// `worldRect` is the whole of its position and size; images are not stacked or
 /// grouped, so there is no layout to derive. The picture itself belongs to the
-/// project as an `ImageResource`, which is what `resourceID` names, so two
+/// space as an `ImageResource`, which is what `resourceID` names, so two
 /// placements of the same photo share its bytes and its decode.
 ///
 /// `nativePixelSize` and `displayPixelCap` are copies of the resource's, filled

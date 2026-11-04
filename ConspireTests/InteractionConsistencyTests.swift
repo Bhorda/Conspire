@@ -534,3 +534,127 @@ struct PinnedStringAnimationTests {
         #expect(!store.linkTracksExactly(link))
     }
 }
+
+// MARK: - Where a string meets a note
+
+/// A string used to run to the middle of the card, where the card itself hid
+/// it: it disappeared behind the note and came out the other side. It is tied
+/// to the top edge now, and that knot is drawn.
+@MainActor
+struct StringKnotTests {
+
+    @Test func aStringIsTiedToTheTopOfTheCardNotItsMiddle() throws {
+        let temp = try TemporaryStore()
+        let noteID = try #require(
+            temp.service.createNote(atWorldCenter: CGPoint(x: 300, y: 300), colour: 0)
+        )
+        let anchor = try #require(temp.store.anchorPoint(for: .note(noteID)))
+
+        let group = try #require(temp.store.activeGroups.first)
+        let rect = BoardLayout.noteWorldRect(
+            group: NoteGroup(
+                id: group.id, anchor: group.anchor, zOrder: group.zOrder, noteIDs: group.noteIDs
+            ),
+            noteIndex: 0
+        )
+        #expect(abs(anchor.x - rect.midX) < 0.0001, "not in the middle horizontally")
+        #expect(abs(anchor.y - rect.minY) < 0.0001, "not on the top edge")
+    }
+
+    @Test func onlyNotesWithAStringGetAKnot() throws {
+        let temp = try TemporaryStore()
+        let strung = try #require(temp.service.createNote(atWorldCenter: .zero, colour: 0))
+        _ = try #require(
+            temp.service.createNote(atWorldCenter: CGPoint(x: 900, y: 900), colour: 0)
+        )
+        #expect(temp.store.stringKnotRootPoints().isEmpty, "a bare note should have no knot")
+
+        let link = Link(from: .note(strung), to: .note(UUID()), colorIndex: 0)
+        temp.store.links[link.id] = link
+
+        // One knot: the far end is a note that is not on this board.
+        #expect(temp.store.stringKnotRootPoints().count == 1)
+    }
+
+    /// The first end of a string being drawn is marked before the second is
+    /// chosen, so it is clear where it started from.
+    @Test func theEndOfAStringBeingDrawnIsMarked() throws {
+        let temp = try TemporaryStore()
+        let noteID = try #require(temp.service.createNote(atWorldCenter: .zero, colour: 0))
+
+        temp.store.beginLink(from: .note(noteID))
+        #expect(temp.store.stringKnotRootPoints().count == 1)
+    }
+
+    /// Pins already have their own marks; a knot on top of one would be two
+    /// dots in the same place.
+    @Test func aPinIsNotAlsoGivenAKnot() {
+        let store = WhiteboardStore()
+        let asset = ImageAsset(
+            worldRect: CGRect(x: 0, y: 0, width: 400, height: 200),
+            zOrder: 0,
+            nativePixelSize: CGSize(width: 400, height: 200),
+            displayPixelCap: 400
+        )
+        store.images = [asset]
+        let pin = ImagePin(imageID: asset.id, u: 0.5, v: 0.5)
+        store.pins = [pin.id: pin]
+        let link = Link(from: .pin(pin.id), to: .note(UUID()), colorIndex: 0)
+        store.links[link.id] = link
+
+        #expect(store.stringKnotRootPoints().isEmpty)
+    }
+
+    /// Pointing at a note used to light up every string tied to it, because the
+    /// string's last stretch runs right up to the card.
+    @Test func pointingAtANoteDoesNotHighlightItsStrings() throws {
+        let temp = try TemporaryStore()
+        let store = temp.store
+        let left = try #require(temp.service.createNote(atWorldCenter: CGPoint(x: 0, y: 0), colour: 0))
+        let right = try #require(
+            temp.service.createNote(atWorldCenter: CGPoint(x: 600, y: 0), colour: 0)
+        )
+        let link = Link(from: .note(left), to: .note(right), colorIndex: 0)
+        store.links[link.id] = link
+
+        // On the string, between the two notes: it highlights.
+        let middle = try #require(store.midpoint(of: link))
+        store.updateCursor(CGPoint(x: middle.x, y: middle.y))
+        #expect(store.hoveredLinkID == link.id, "the string should highlight on its own")
+
+        // Just inside the card the string is tied to, close enough to the knot
+        // that the string would otherwise be picked: the note wins.
+        let anchor = try #require(store.anchorPoint(for: .note(left)))
+        store.updateCursor(CGPoint(x: anchor.x, y: anchor.y + 6))
+        #expect(store.hoveredLinkID == nil, "the note's own string lit up")
+        #expect(store.hoveredGroupID != nil, "and the note itself was not hovered")
+    }
+
+    /// The label sits here, and so does the inspector, so it had better be the
+    /// curve's own middle rather than the middle of its bounding box.
+    @Test func theMidpointIsTheCurvesOwn() {
+        let store = WhiteboardStore()
+        let asset = ImageAsset(
+            worldRect: CGRect(x: 0, y: 0, width: 100, height: 100),
+            zOrder: 0,
+            nativePixelSize: CGSize(width: 100, height: 100),
+            displayPixelCap: 100
+        )
+        store.images = [asset]
+        let a = ImagePin(imageID: asset.id, u: 0, v: 0)
+        let b = ImagePin(imageID: asset.id, u: 1, v: 1)
+        store.pins = [a.id: a, b.id: b]
+        let link = Link(from: .pin(a.id), to: .pin(b.id), colorIndex: 0)
+
+        let geo = store.curveGeometry(for: link)!
+        let mid = store.midpoint(of: link)!
+        let expected = CGPoint(
+            x: 0.25 * geo.a.x + 0.5 * geo.control.x + 0.25 * geo.b.x,
+            y: 0.25 * geo.a.y + 0.5 * geo.control.y + 0.25 * geo.b.y
+        )
+        #expect(abs(mid.x - expected.x) < 0.0001)
+        #expect(abs(mid.y - expected.y) < 0.0001)
+        // And the curve bows, so it is not the straight midpoint either.
+        #expect(abs(mid.x - 50) > 0.5 || abs(mid.y - 50) > 0.5)
+    }
+}

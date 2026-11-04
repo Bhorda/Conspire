@@ -275,6 +275,32 @@ private struct ImageControlView: View {
 
 // MARK: - Pins
 
+/// The knot where a string is tied to a note, drawn like a pin through the top
+/// of the card.
+///
+/// Always there, for every note a string reaches, so a note that is part of
+/// something shows it at rest rather than only when you point at it. Screen
+/// space and the same tokens as the image pins, because it is the same idea.
+struct StringKnotOverlayView: View {
+    @ObservedObject var store: WhiteboardStore
+
+    var body: some View {
+        Canvas(opaque: false, rendersAsynchronously: false) { context, _ in
+            let r = WhiteboardStyle.pinRadius
+            for root in store.stringKnotRootPoints() {
+                let circle = Path(
+                    ellipseIn: CGRect(x: root.x - r, y: root.y - r, width: r * 2, height: r * 2)
+                )
+                context.fill(circle, with: .color(WhiteboardStyle.pinColor))
+                context.stroke(
+                    circle, with: .color(WhiteboardStyle.pinBorderColor), lineWidth: 1.5
+                )
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 /// Pins, drawn in screen space so they stay the same size at any zoom —
 /// correct for a pin, and it keeps them out of the canvas transform.
 struct PinOverlayView: View {

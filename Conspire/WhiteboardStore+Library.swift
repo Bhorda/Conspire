@@ -9,17 +9,17 @@ import SwiftUI
 import Foundation
 import SwiftData
 
-/// The project's shared resources, and the placements that use them.
+/// The space's shared resources, and the placements that use them.
 ///
-/// Every image on any board in the project is a resource here, so the library
+/// Every image on any board in the space is a resource here, so the library
 /// is a complete inventory rather than a curated subset — which means there is
 /// no "add to library" step and nothing to keep in sync.
 extension WhiteboardStore {
 
     // MARK: - Loading
 
-    func loadLibraryForActiveProject() {
-        guard let context = persistence?.context, let projectID = activeProjectID else {
+    func loadLibraryForActiveSpace() {
+        guard let context = persistence?.context, let projectID = activeSpaceID else {
             imageResources = []
             textResources = []
             imageThumbnails = [:]
@@ -66,7 +66,7 @@ extension WhiteboardStore {
     /// Reloads only the text items and their counts — what changes when a note
     /// joins the library, or notes are duplicated or deleted.
     func reloadTextResources() {
-        guard let context = persistence?.context, let projectID = activeProjectID else { return }
+        guard let context = persistence?.context, let projectID = activeSpaceID else { return }
         let predicate = #Predicate<TextResourceEntity> { $0.projectID == projectID }
         let rows = (try? context.fetch(
             FetchDescriptor<TextResourceEntity>(predicate: predicate)
@@ -82,13 +82,13 @@ extension WhiteboardStore {
     /// once per library row. Counting it there would be a fetch per row per
     /// render — the same mistake field membership made before it was cached.
     func rebuildTextUseCounts() {
-        guard let context = persistence?.context, activeProjectID != nil else {
+        guard let context = persistence?.context, activeSpaceID != nil else {
             textResourceUseCounts = [:]
             return
         }
         // Fetched by link rather than walked board by board. Going through
-        // `board.notes` faults every note in the project, which measured at
-        // ~5.8ms for sixty and scales with the whole project; this only reads
+        // `board.notes` faults every note in the space, which measured at
+        // ~5.8ms for sixty and scales with the whole space; this only reads
         // the notes that actually carry a link.
         // Optionals all the way through: a `#Predicate` body is one
         // expression, so the comparison has to be against optional ids rather
@@ -153,11 +153,11 @@ extension WhiteboardStore {
         return imageResources.first { $0.id == id }
     }
 
-    /// Adds a picture to the project. Returns the resource, or nil if the
+    /// Adds a picture to the space. Returns the resource, or nil if the
     /// bytes could not be read.
     @discardableResult
     func addImageResource(_ prepared: PreparedImage, name: String) -> ImageResource? {
-        guard let context = persistence?.context, let projectID = activeProjectID else { return nil }
+        guard let context = persistence?.context, let projectID = activeSpaceID else { return nil }
         let entity = ImageResourceEntity(
             projectID: projectID,
             name: name,
@@ -178,7 +178,7 @@ extension WhiteboardStore {
         return resource
     }
 
-    /// Removes a picture from the project, and every placement of it.
+    /// Removes a picture from the space, and every placement of it.
     func deleteImageResource(_ id: UUID) {
         guard let context = persistence?.context else { return }
         let uses = imageUses(of: id)
@@ -229,7 +229,7 @@ extension WhiteboardStore {
 
     @discardableResult
     func addTextResource(_ text: String) -> TextResource? {
-        guard let context = persistence?.context, let projectID = activeProjectID else { return nil }
+        guard let context = persistence?.context, let projectID = activeSpaceID else { return nil }
         let entity = TextResourceEntity(projectID: projectID, text: text)
         context.insert(entity)
         try? context.save()
@@ -289,7 +289,7 @@ extension WhiteboardStore {
 
     // MARK: - Uses
 
-    /// Every appearance of a picture across the project, one row per placement.
+    /// Every appearance of a picture across the space, one row per placement.
     func imageUses(of resourceID: UUID) -> [ResourceUse] {
         guard let context = persistence?.context else { return [] }
         let target = resourceID
@@ -316,7 +316,7 @@ extension WhiteboardStore {
     /// Every note made from a text resource. A note's world position comes from
     /// the group holding it, which is why the group blobs have to be decoded.
     func textUses(of resourceID: UUID) -> [ResourceUse] {
-        guard let context = persistence?.context, let projectID = activeProjectID else { return [] }
+        guard let context = persistence?.context, let projectID = activeSpaceID else { return [] }
         let target = resourceID
         let notes = (try? context.fetch(
             FetchDescriptor<NoteEntity>(predicate: #Predicate { $0.textResourceID == target })
@@ -356,7 +356,7 @@ extension WhiteboardStore {
     }
 
     private func boardNames() -> [UUID: String] {
-        guard let context = persistence?.context, let projectID = activeProjectID else { return [:] }
+        guard let context = persistence?.context, let projectID = activeSpaceID else { return [:] }
         let boards = (try? context.fetch(
             FetchDescriptor<BoardEntity>(predicate: #Predicate { $0.projectID == projectID })
         )) ?? []

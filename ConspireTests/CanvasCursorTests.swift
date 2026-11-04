@@ -142,10 +142,14 @@ struct CanvasCursorTests {
         #expect(!store.cursor(over: .fieldOutline).usesCustomImage, "reshaping replaced it")
         store.endFieldGesture()
 
+        // The pencil is the only one with no system equivalent.
         store.placementMode = .field
         #expect(store.cursor(over: .canvas).usesCustomImage)
         store.placementMode = .string
-        #expect(store.cursor(over: .canvas).usesCustomImage)
+        #expect(
+            !store.cursor(over: .canvas).usesCustomImage,
+            "the crosshair is a system style — `rectSelection` — so it should not be an image"
+        )
         store.placementMode = .note
         #expect(!store.cursor(over: .canvas).usesCustomImage, "the note tool needs no image")
     }

@@ -17,7 +17,7 @@ enum LibraryTab: String, CaseIterable {
     }
 }
 
-/// The project's shared resources, beside the boards panel.
+/// The space's shared resources, beside the boards panel.
 ///
 /// A panel rather than a sheet, deliberately: the whole point is to drag items
 /// onto the board, and a modal would cover the board you are aiming at.

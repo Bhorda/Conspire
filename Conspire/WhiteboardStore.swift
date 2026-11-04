@@ -159,16 +159,6 @@ final class WhiteboardStore: ObservableObject {
     @Published private(set) var stampPlacementOverlay: NoteGroup?
     @Published var canvasPan: CGSize = .zero
     @Published var canvasScale: CGFloat = 1.0
-    /// True while the canvas is actively being panned or zoomed.
-    ///
-    /// Glass samples whatever is behind it, and while the canvas moves that is
-    /// a new backdrop every frame — a cost nothing can cache, and worse under a
-    /// pinch than a pan because the content is scaling rather than sliding. So
-    /// the floating panels drop their blur for the duration of the gesture and
-    /// take it back once the canvas settles. Nobody is studying a panel's blur
-    /// while they are throwing the board around.
-    @Published private(set) var isCanvasMoving: Bool = false
-    private var canvasSettleTask: Task<Void, Never>?
     @Published var cursorInRoot: CGPoint = .zero
     @Published var noteColourPicked: Int = 0
     @Published var placementMode: PlacementMode = .hand
@@ -227,11 +217,11 @@ final class WhiteboardStore: ObservableObject {
     var imageUndoBeforeGesture: ImageUndoState?
 
     // MARK: - Library
-    /// The project the open board belongs to; resources are scoped to it.
-    @Published var activeProjectID: UUID?
+    /// The space the open board belongs to; resources are scoped to it.
+    @Published var activeSpaceID: UUID?
     @Published var imageResources: [ImageResource] = []
     @Published var textResources: [TextResource] = []
-    /// Notes per text item, across the project. Cached: every note is a
+    /// Notes per text item, across the space. Cached: every note is a
     /// library item now, so this is read far too often to recount.
     @Published var textResourceUseCounts: [UUID: Int] = [:]
     /// Decoded 256px grid thumbnails, by resource id.
@@ -363,15 +353,22 @@ final class WhiteboardStore: ObservableObject {
         hasPendingCursorWork = false
         cursorInRoot = pointInRoot
         let world = rootToWorld(pointInRoot)
+        let groupUnderPointer = BoardLayout.hitGroup(world: world, groups: boardNoteGroups())
+        // A string is tied to the top of its card, so its last stretch runs
+        // right up against the note — pointing at a note lit up every string
+        // attached to it, which read as the note being what you were aiming at.
+        // The card wins: it is the nearer thing and the bigger target.
         // Hover radius is in world units; divide by scale so it feels constant on screen.
-        let hovered = pickLink(atWorld: world, radius: 16 / max(canvasScale, 0.01))
+        let hovered = groupUnderPointer == nil
+            ? pickLink(atWorld: world, radius: 16 / max(canvasScale, 0.01))
+            : nil
         if hovered != hoveredLinkID { hoveredLinkID = hovered }
         updateFieldHover(atWorld: world)
         if var carry = carriedGroup, carryAnchorFollowsCursor {
             carry.anchor = (activeDragSession != nil) ? rootToWorld(pointInRoot) : bottomCenterFollowWorld()
             carriedGroup = carry
         } else {
-            hoveredGroupID = BoardLayout.hitGroup(world: world, groups: boardNoteGroups())
+            hoveredGroupID = groupUnderPointer
         }
     }
 
@@ -871,24 +868,6 @@ final class WhiteboardStore: ObservableObject {
             width: canvasPan.width + translation.width,
             height: canvasPan.height + translation.height
         )
-        noteCanvasMovement()
-    }
-
-    /// Marks the canvas as moving, and schedules the moment it stops.
-    ///
-    /// Scroll and pinch arrive as a stream of discrete events with no end, so
-    /// "settled" has to be inferred from a gap between them.
-    private func noteCanvasMovement() {
-        if !isCanvasMoving { isCanvasMoving = true }
-        canvasSettleTask?.cancel()
-        canvasSettleTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 140_000_000)
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.18)) {
-                self.isCanvasMoving = false
-            }
-            self.canvasSettleTask = nil
-        }
     }
 
     /// Moves the camera over time by stepping `canvasPan` and `canvasScale`
@@ -923,9 +902,6 @@ final class WhiteboardStore: ObservableObject {
                 )
                 self.canvasPan = step.pan
                 if targetScale != nil { self.canvasScale = step.scale }
-                // The same treatment a pan or a pinch gets: the panels stand
-                // their blur down, because the backdrop is moving either way.
-                self.noteCanvasMovement()
             }
             self?.cameraAnimationTask = nil
             self?.cameraTarget = nil
@@ -973,7 +949,6 @@ final class WhiteboardStore: ObservableObject {
 
     func applyZoom(magnification: CGFloat, atRootPoint rootPoint: CGPoint) {
         cancelCameraAnimation()
-        noteCanvasMovement()
         let oldScale = max(canvasScale, 0.0001)
         let scaleBase = max(isSnappedTo1x ? (snapBypassScaleAccumulator ?? oldScale) : oldScale, 0.0001)
         let raw = scaleBase * (1 + magnification)
@@ -1960,11 +1935,11 @@ final class WhiteboardStore: ObservableObject {
             if let render = activeGroups.first(where: { $0.noteIDs.contains(nid) }),
                let idx = render.noteIDs.firstIndex(of: nid) {
                 let group = NoteGroup(id: render.id, anchor: render.anchor, zOrder: render.zOrder, noteIDs: render.noteIDs)
-                return BoardLayout.noteCenterWorld(group: group, noteIndex: idx)
+                return Self.noteStringAnchorWorld(group: group, noteIndex: idx)
             }
             for group in inHandGroups() {
                 if let idx = group.noteIDs.firstIndex(of: nid) {
-                    return BoardLayout.noteCenterWorld(group: group, noteIndex: idx)
+                    return Self.noteStringAnchorWorld(group: group, noteIndex: idx)
                 }
             }
             return nil
@@ -1977,6 +1952,51 @@ final class WhiteboardStore: ObservableObject {
             guard let pin = pins[pid], let asset = image(withID: pin.imageID) else { return nil }
             return asset.worldPoint(of: pin)
         }
+    }
+
+    /// Where a string is tied to a note: the top of the card, in the middle.
+    ///
+    /// The centre of the card was hidden under the card itself, so a string
+    /// disappeared behind the note it joined and reappeared on the far side.
+    /// The top edge is where you would push a pin through to hang it up, which
+    /// is also what the knot is drawn as.
+    static func noteStringAnchorWorld(group: NoteGroup, noteIndex: Int) -> CGPoint {
+        let topLeft = BoardLayout.noteTopLeftWorld(group: group, noteIndex: noteIndex)
+        return CGPoint(x: topLeft.x + WhiteboardStyle.noteSize.width / 2, y: topLeft.y)
+    }
+
+    /// Every knot to draw: one per note or stack a string is tied to, in root
+    /// space. A string being drawn counts, so its first end is marked before
+    /// the second is chosen.
+    func stringKnotRootPoints() -> [CGPoint] {
+        var nodes = Set<NodeID>()
+        for link in links.values {
+            nodes.insert(link.from)
+            nodes.insert(link.to)
+        }
+        if let draft = linkDraftSource { nodes.insert(draft) }
+
+        return nodes.compactMap { node -> CGPoint? in
+            // Pins have their own marks already.
+            if case .pin = node { return nil }
+            guard let world = anchorPoint(for: node) else { return nil }
+            return CGPoint(
+                x: world.x * canvasScale + pixelSnappedPan.width,
+                y: world.y * canvasScale + pixelSnappedPan.height
+            )
+        }
+    }
+
+    /// The middle of a string, where its label sits and its inspector opens.
+    ///
+    /// The curve is a quad, so this is its own point at t = ½ rather than a
+    /// sampled approximation of it.
+    func midpoint(of link: Link) -> CGPoint? {
+        guard let geo = curveGeometry(for: link) else { return nil }
+        return CGPoint(
+            x: 0.25 * geo.a.x + 0.5 * geo.control.x + 0.25 * geo.b.x,
+            y: 0.25 * geo.a.y + 0.5 * geo.control.y + 0.25 * geo.b.y
+        )
     }
 
     func elasticControlPoint(a: CGPoint, b: CGPoint, isDraft: Bool = false) -> CGPoint {

@@ -20,9 +20,9 @@ struct WhiteboardRootView: View {
     @State private var renameDraft: String = ""
     @State private var pendingDeleteBoardID: UUID?
     @State private var pendingDeleteBoardName: String = ""
-    @State private var isRenamingProject = false
-    @State private var projectRenameDraft: String = ""
-    @State private var isConfirmingProjectDelete = false
+    @State private var isRenamingSpace = false
+    @State private var spaceRenameDraft: String = ""
+    @State private var isConfirmingSpaceDelete = false
     
     @State private var shiftHeld = false
     @State private var commandHeld = false
@@ -97,12 +97,12 @@ struct WhiteboardRootView: View {
         .chromeChip(in: .circle)
     }
 
-    /// The boards in the current project, with the project switcher as its
+    /// The boards in the current space, with the space switcher as its
     /// header.
     private var boardListPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                projectMenu
+                spaceMenu
                 Spacer()
                 Button {
                     commitPendingRenameIfNeeded()
@@ -111,7 +111,7 @@ struct WhiteboardRootView: View {
                     store.clearTransientStateForBoardSwitch()
                 } label: { Image(systemName: "plus") }
                 .buttonStyle(.plain)
-                .help("New board in this project")
+                .help("New board in this space")
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
@@ -179,44 +179,44 @@ struct WhiteboardRootView: View {
         store.placementMode == .field || store.selectedFieldID != nil
     }
 
-    /// The project switcher. It takes the place of the panel's old static
+    /// The space switcher. It takes the place of the panel's old static
     /// "Whiteboards" title so the panel keeps its size: a 260pt panel with a
     /// 260pt-tall list has no room for nested disclosure groups.
-    private var projectMenu: some View {
+    private var spaceMenu: some View {
         Menu {
-            ForEach(persistence.projects) { project in
+            ForEach(persistence.spaces) { space in
                 Button {
                     commitPendingRenameIfNeeded()
-                    persistence.selectProject(id: project.id)
+                    persistence.selectSpace(id: space.id)
                     syncStoreBoardMeta()
                     store.clearTransientStateForBoardSwitch()
                 } label: {
-                    if project.id == persistence.activeProjectID {
-                        Label(project.name, systemImage: "checkmark")
+                    if space.id == persistence.activeSpaceID {
+                        Label(space.name, systemImage: "checkmark")
                     } else {
-                        Text(project.name)
+                        Text(space.name)
                     }
                 }
             }
             Divider()
-            Button("New Project") {
+            Button("New Space") {
                 commitPendingRenameIfNeeded()
-                persistence.createProject()
+                persistence.createSpace()
                 syncStoreBoardMeta()
                 store.clearTransientStateForBoardSwitch()
             }
-            Button("Rename Project…") {
-                projectRenameDraft = persistence.activeProjectName
-                isRenamingProject = true
+            Button("Rename Space…") {
+                spaceRenameDraft = persistence.activeSpaceName
+                isRenamingSpace = true
             }
-            if persistence.projectCount() > 1 {
-                Button("Delete Project…", role: .destructive) {
-                    isConfirmingProjectDelete = true
+            if persistence.spaceCount() > 1 {
+                Button("Delete Space…", role: .destructive) {
+                    isConfirmingSpaceDelete = true
                 }
             }
         } label: {
             HStack(spacing: 4) {
-                Text(persistence.activeProjectName.isEmpty ? "Project" : persistence.activeProjectName)
+                Text(persistence.activeSpaceName.isEmpty ? "Space" : persistence.activeSpaceName)
                     .font(.headline)
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
@@ -227,32 +227,32 @@ struct WhiteboardRootView: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .alert("Rename project", isPresented: $isRenamingProject) {
-            TextField("Name", text: $projectRenameDraft)
+        .alert("Rename space", isPresented: $isRenamingSpace) {
+            TextField("Name", text: $spaceRenameDraft)
             Button("Rename") {
-                if let id = persistence.activeProjectID {
-                    persistence.renameProject(id: id, name: projectRenameDraft)
+                if let id = persistence.activeSpaceID {
+                    persistence.renameSpace(id: id, name: spaceRenameDraft)
                 }
             }
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog(
-            "Delete \"\(persistence.activeProjectName)\"?",
-            isPresented: $isConfirmingProjectDelete,
+            "Delete \"\(persistence.activeSpaceName)\"?",
+            isPresented: $isConfirmingSpaceDelete,
             titleVisibility: .visible
         ) {
             Button("Delete", role: .destructive) {
-                if let id = persistence.activeProjectID {
-                    persistence.deleteProject(id: id)
+                if let id = persistence.activeSpaceID {
+                    persistence.deleteSpace(id: id)
                     syncStoreBoardMeta()
                     store.clearTransientStateForBoardSwitch()
                 }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            let count = persistence.projects
-                .first { $0.id == persistence.activeProjectID }?.boardCount ?? 0
-            Text("This removes the project and its \(count) board\(count == 1 ? "" : "s"), with everything on them. This action cannot be undone.")
+            let count = persistence.spaces
+                .first { $0.id == persistence.activeSpaceID }?.boardCount ?? 0
+            Text("This removes the space and its \(count) board\(count == 1 ? "" : "s"), with everything on them. This action cannot be undone.")
         }
     }
 
@@ -355,6 +355,9 @@ struct WhiteboardRootView: View {
                 // Pins sit above the notes so they stay grabbable even where a
                 // note overlaps the picture; the hit area is only the pins
                 // themselves, so everything else falls through.
+                StringKnotOverlayView(store: store)
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+
                 PinOverlayView(store: store)
                     .frame(width: proxy.size.width, height: proxy.size.height)
                 if store.placementMode == .hand, !store.isCarrying {
@@ -381,7 +384,11 @@ struct WhiteboardRootView: View {
 
                 CursorToolBadgeView(store: store, viewportSize: proxy.size)
 
-                if let sid = store.selectedLinkID, let link = store.links[sid], let mid = store.path(for: link)?.approximateMidpoint() {
+                LinkLabelsView(store: store)
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+
+                if let sid = store.selectedLinkID, let link = store.links[sid],
+                   let mid = store.midpoint(of: link) {
                     LinkInlineInspector(store: store, link: link)
                         .position(x: mid.x * store.canvasScale + store.pixelSnappedPan.width, y: mid.y * store.canvasScale + store.pixelSnappedPan.height)
                 }
@@ -432,7 +439,7 @@ struct WhiteboardRootView: View {
                     HStack(alignment: .top, spacing: WhiteboardStyle.chromeSpacing) {
                         roundChip(
                             symbol: isSidebarCollapsed ? "rectangle.stack" : "rectangle.stack.fill",
-                            help: "Boards in this project"
+                            help: "Boards in this space"
                         ) {
                             withAnimation(WhiteboardStyle.panelAnimation) {
                                 isSidebarCollapsed.toggle()
@@ -475,7 +482,7 @@ struct WhiteboardRootView: View {
                         HStack(spacing: WhiteboardStyle.chromeSpacing) {
                             roundChip(
                                 symbol: isLibraryCollapsed ? "tray.full" : "tray.full.fill",
-                                help: "Project library — drag text or images onto the board"
+                                help: "Space library — drag text or images onto the board"
                             ) {
                                 withAnimation(WhiteboardStyle.panelAnimation) {
                                     isLibraryCollapsed.toggle()
@@ -608,7 +615,6 @@ struct WhiteboardRootView: View {
             }
             .coordinateSpace(name: "root")
             // Panels read this to stand their blur down mid-gesture.
-            .environment(\.canvasIsMoving, store.isCanvasMoving)
             .dropDestination(for: CanvasDrop.self) { drops, location in
                 let world = store.rootToWorld(location)
                 var files: [URL] = []
@@ -699,10 +705,10 @@ struct WhiteboardRootView: View {
     private func syncStoreBoardMeta() {
         store.activeBoardID = persistence.activeBoardID
         store.activeBoardName = persistence.activeBoardName
-        // Resources are project-scoped, so the library loads before the board:
+        // Resources are space-scoped, so the library loads before the board:
         // placements are hydrated from the resources they point at.
-        store.activeProjectID = persistence.activeProjectID
-        store.loadLibraryForActiveProject()
+        store.activeSpaceID = persistence.activeSpaceID
+        store.loadLibraryForActiveSpace()
         store.loadLinksForActiveBoard()
         store.loadFieldsForActiveBoard()
         store.loadImagesForActiveBoard()
@@ -869,6 +875,53 @@ private struct HomeCompassHUD: View {
     }
 }
 
+/// A string's label, on the string.
+///
+/// Mirrors the field's label, which sits on its outline — a string with
+/// something written on it should say so without being selected first. Hidden
+/// while that string is selected, because its inspector opens in the same spot
+/// and holds the same words in a field you can edit.
+private struct LinkLabelsView: View {
+    @ObservedObject var store: WhiteboardStore
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(store.links.values)) { link in
+                if let label = link.label, !label.isEmpty,
+                   store.selectedLinkID != link.id,
+                   let mid = store.midpoint(of: link) {
+                    Text(label)
+                        .font(.system(size: 11, weight: .semibold))
+                        .kerning(0.5)
+                        .lineLimit(1)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            stringColour(link.colorIndex).opacity(stringAlpha),
+                            in: RoundedRectangle(cornerRadius: 4)
+                        )
+                        .fixedSize()
+                        .position(
+                            x: mid.x * store.canvasScale + store.pixelSnappedPan.width,
+                            y: mid.y * store.canvasScale + store.pixelSnappedPan.height
+                        )
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func stringColour(_ index: Int) -> Color {
+        let idx = max(0, min(index, WhiteboardStyle.stringColors.count - 1))
+        return WhiteboardStyle.stringColors[idx]
+    }
+
+    private var stringAlpha: Double {
+        store.stringVisibility == .dimmed ? 0.25 : 1.0
+    }
+}
+
 /// Quad curve whose endpoints and control point interpolate, so a string glides
 /// to its new shape when a connected note is picked up or placed.
 private struct LinkCurve: Shape, Equatable {
@@ -892,15 +945,6 @@ private struct LinkCurve: Shape, Equatable {
         p.move(to: a)
         p.addQuadCurve(to: b, control: control)
         return p
-    }
-}
-
-private extension Path {
-    func approximateMidpoint(samples: Int = 20) -> CGPoint {
-        let box = boundingRect
-        guard box.width > 0 || box.height > 0 else { return CGPoint(x: box.midX, y: box.midY) }
-        // Crude midpoint: sample along x in bbox and pick the middle of stroked path
-        return CGPoint(x: box.midX, y: box.midY)
     }
 }
 

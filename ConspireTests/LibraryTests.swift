@@ -42,7 +42,7 @@ struct ImageLibraryMigrationTests {
         let placementID = try legacyPlacement(in: temp, boardID: boardID)
         let originalBytes = temp.store.imageEntity(id: placementID)!.displayData
 
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
         temp.store.loadImagesForActiveBoard()
 
         #expect(temp.store.imageResources.count == 1)
@@ -61,7 +61,7 @@ struct ImageLibraryMigrationTests {
         let temp = try TemporaryStore()
         let placementID = try legacyPlacement(in: temp, boardID: temp.service.activeBoardID!)
 
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
         temp.store.loadImagesForActiveBoard()
 
         #expect(temp.store.imageEntity(id: placementID)?.displayData.isEmpty == false)
@@ -74,12 +74,12 @@ struct ImageLibraryMigrationTests {
         let temp = try TemporaryStore()
         _ = try legacyPlacement(in: temp, boardID: temp.service.activeBoardID!)
 
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
         temp.store.loadImagesForActiveBoard()
         let first = temp.store.imageResources.map(\.id)
 
         temp.store.loadImagesForActiveBoard()
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
         temp.store.loadImagesForActiveBoard()
 
         #expect(temp.store.imageResources.map(\.id) == first)
@@ -100,7 +100,7 @@ struct ImageLibraryMigrationTests {
     @Test func theMigratedPictureStillRendersAfterAReopen() throws {
         let temp = try TemporaryStore()
         _ = try legacyPlacement(in: temp, boardID: temp.service.activeBoardID!)
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
         temp.store.loadImagesForActiveBoard()
 
         let reread = try temp.reopen()
@@ -121,7 +121,7 @@ struct ImageLibraryMigrationTests {
         _ = try legacyPlacement(in: temp, boardID: boardID)
         _ = try legacyPlacement(in: temp, boardID: boardID, width: 600, height: 600)
 
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
         temp.store.loadImagesForActiveBoard()
 
         #expect(temp.store.images.count == 2)
@@ -470,7 +470,7 @@ struct TextLibraryTests {
         }
         try context.save()
 
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
 
         // The two with words joined; the empty one did not.
         #expect(temp.store.textResources.count == 2)
@@ -486,10 +486,10 @@ struct TextLibraryTests {
         board.notes.append(note)
         try context.save()
 
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
         let ids = temp.store.textResources.map(\.id)
-        temp.store.loadLibraryForActiveProject()
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
+        temp.store.loadLibraryForActiveSpace()
 
         #expect(temp.store.textResources.map(\.id) == ids)
         #expect(try context.fetch(FetchDescriptor<TextResourceEntity>()).count == 1)
@@ -504,7 +504,7 @@ struct TextLibraryTests {
         board.notes.append(note)
         try context.save()
 
-        temp.store.loadLibraryForActiveProject()
+        temp.store.loadLibraryForActiveSpace()
 
         #expect(temp.service.activeNotesByID[note.id]?.text == "Exactly these words")
         #expect(temp.service.activeNotesByID[note.id]?.colour == 2)
@@ -553,14 +553,14 @@ struct TextLibraryTests {
         #expect(temp.store.textResources.count == 1)
     }
 
-    @Test func resourcesAreScopedToTheirProject() throws {
+    @Test func resourcesAreScopedToTheirSpace() throws {
         let temp = try TemporaryStore()
-        _ = temp.store.addTextResource("In first project")
+        _ = temp.store.addTextResource("In first space")
         #expect(temp.store.textResources.count == 1)
 
-        temp.service.createProject()
-        temp.store.activeProjectID = temp.service.activeProjectID
-        temp.store.loadLibraryForActiveProject()
+        temp.service.createSpace()
+        temp.store.activeSpaceID = temp.service.activeSpaceID
+        temp.store.loadLibraryForActiveSpace()
 
         #expect(temp.store.textResources.isEmpty)
     }

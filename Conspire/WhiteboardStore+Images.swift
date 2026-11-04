@@ -134,7 +134,7 @@ extension WhiteboardStore {
         importImages(from: panel.urls, atWorld: worldCenter)
     }
 
-    /// An import is two things: a new picture in the project's library, and a
+    /// An import is two things: a new picture in the space's library, and a
     /// first placement of it on this board.
     private func insertImage(_ prepared: PreparedImage, named name: String, atWorld worldCenter: CGPoint) {
         guard let resource = addImageResource(prepared, name: name) else { return }
@@ -393,7 +393,7 @@ extension WhiteboardStore {
     /// the bytes readable from at least one place, and a second run picks up
     /// where it stopped.
     func migrateImagePlacementsToResources() {
-        guard let context = persistence?.context, activeProjectID != nil else { return }
+        guard let context = persistence?.context, activeSpaceID != nil else { return }
         let stale = (try? context.fetch(
             FetchDescriptor<ImageEntity>(predicate: #Predicate { $0.resourceID == nil })
         )) ?? []

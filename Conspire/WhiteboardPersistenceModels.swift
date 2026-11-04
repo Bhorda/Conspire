@@ -17,8 +17,8 @@ final class BoardEntity {
     var canvasPanY: Double
     var canvasScale: Double
     /// Optional so adding it stays a lightweight migration. A board written
-    /// before projects existed has nil here and is adopted by the first
-    /// project on load.
+    /// before spaces existed has nil here and is adopted by the first
+    /// space on load.
     var projectID: UUID?
     @Relationship(deleteRule: .cascade, inverse: \NoteEntity.board) var notes: [NoteEntity]
     @Relationship(deleteRule: .cascade, inverse: \NoteGroupEntity.board) var groups: [NoteGroupEntity]

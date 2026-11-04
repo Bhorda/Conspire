@@ -7,7 +7,7 @@ import CoreGraphics
 import Foundation
 import SwiftData
 
-/// A picture belonging to a project.
+/// A picture belonging to a space.
 ///
 /// The split that makes sharing possible: **a resource owns the content, a
 /// placement owns the position.** `ImageEntity` is now a placement — a rect on
@@ -65,7 +65,7 @@ final class ImageResourceEntity {
     }
 }
 
-/// A piece of reusable text belonging to a project — a code from a codebook, a
+/// A piece of reusable text belonging to a space — a code from a codebook, a
 /// quote. A sticky note made from one shows *its* text, so fixing the wording
 /// here fixes it on every board.
 @Model

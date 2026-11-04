@@ -58,14 +58,17 @@ extension CanvasCursor {
         case .pencil:
             return .image(CursorImage.pencil, hotSpot: CursorImage.pencilTip)
         case .crosshair:
-            return .image(CursorImage.crosshair, hotSpot: .center)
+            // macOS's own crosshair, which `rectSelection` is on this platform.
+            // Drawing one by hand was both less familiar and, being a custom
+            // image, deaf to the pointer settings in Accessibility.
+            return .rectSelection
         case .resizeCorner:
             return .frameResize(position: .bottomTrailing)
         }
     }
 }
 
-/// The two cursor images we draw ourselves.
+/// The one cursor image we draw ourselves.
 ///
 /// Drawn into a bitmap of known size rather than handed to `PointerStyle` as a
 /// bare `Image(systemName:)`. A bare symbol has no font environment for a
@@ -76,40 +79,14 @@ extension CanvasCursor {
 ///
 /// White with a dark edge, like every macOS pointer, because the canvas can
 /// have anything behind it: a pale note, a dark photograph, bare board.
+///
+/// Only the pencil. Everything else has a system style, which looks native and
+/// honours the pointer settings in Accessibility — including the crosshair,
+/// which is `PointerStyle.rectSelection` on macOS.
 enum CursorImage {
     /// Margin round the drawing, so the dark edge is not clipped. The hot spot
     /// is derived from it rather than guessed.
     private static let pad: CGFloat = 2
-
-    /// A crosshair with a gap at the middle, so the point being aimed at is not
-    /// under ink. An odd number of points across, so there is a true centre.
-    static let crosshair: Image = {
-        let side: CGFloat = 23
-        let image = NSImage(size: CGSize(width: side, height: side), flipped: false) { _ in
-            let mid = side / 2
-            let arm: CGFloat = 9
-            let gap: CGFloat = 2.5
-            let path = NSBezierPath()
-            for (from, to) in [
-                (CGPoint(x: mid - arm, y: mid), CGPoint(x: mid - gap, y: mid)),
-                (CGPoint(x: mid + gap, y: mid), CGPoint(x: mid + arm, y: mid)),
-                (CGPoint(x: mid, y: mid - arm), CGPoint(x: mid, y: mid - gap)),
-                (CGPoint(x: mid, y: mid + gap), CGPoint(x: mid, y: mid + arm)),
-            ] {
-                path.move(to: from)
-                path.line(to: to)
-            }
-            // The dark edge first, then the white on top of it.
-            NSColor.black.withAlphaComponent(0.75).setStroke()
-            path.lineWidth = 3.5
-            path.stroke()
-            NSColor.white.setStroke()
-            path.lineWidth = 1.5
-            path.stroke()
-            return true
-        }
-        return Image(nsImage: image)
-    }()
 
     static let pencil: Image = symbol("pencil", pointSize: 17)
 
@@ -170,8 +147,8 @@ extension CanvasCursor {
     /// it for moving the mouse around. Kept as a list so it stays short.
     var usesCustomImage: Bool {
         switch self {
-        case .pencil, .crosshair: return true
-        case .arrow, .grab, .grabbing, .resizeCorner: return false
+        case .pencil: return true
+        case .arrow, .grab, .grabbing, .crosshair, .resizeCorner: return false
         }
     }
 }

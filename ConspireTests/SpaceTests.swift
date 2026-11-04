@@ -1,5 +1,5 @@
 //
-//  ProjectTests.swift
+//  SpaceTests.swift
 //  ConspireTests
 //
 
@@ -10,9 +10,9 @@ import Testing
 @testable import Conspire
 
 @MainActor
-struct ProjectMigrationTests {
+struct SpaceMigrationTests {
 
-    /// A store as it looked before projects existed: boards with a nil
+    /// A store as it looked before spaces existed: boards with a nil
     /// `projectID`. These tests are the ones standing between the user and a
     /// third data loss, so they work on a real file-backed store.
     private func legacyStore(boardNames: [String]) throws -> TemporaryStore {
@@ -27,15 +27,15 @@ struct ProjectMigrationTests {
         return temp
     }
 
-    @Test func legacyBoardsAreAdoptedByOneProject() throws {
+    @Test func legacyBoardsAreAdoptedByOneSpace() throws {
         let temp = try legacyStore(boardNames: ["Alpha", "Beta", "Gamma"])
         temp.service.bootstrap()
 
-        #expect(temp.service.projects.count == 1)
-        #expect(temp.service.activeProjectID != nil)
-        // Every board kept its name and is now in that project.
+        #expect(temp.service.spaces.count == 1)
+        #expect(temp.service.activeSpaceID != nil)
+        // Every board kept its name and is now in that space.
         #expect(Set(temp.service.boards.map(\.name)) == ["Alpha", "Beta", "Gamma"])
-        #expect(temp.service.projects.first?.boardCount == 3)
+        #expect(temp.service.spaces.first?.boardCount == 3)
     }
 
     @Test func migrationNeverLosesABoard() throws {
@@ -48,20 +48,20 @@ struct ProjectMigrationTests {
     }
 
     /// Bootstrap runs on every launch, so a second pass must be a no-op rather
-    /// than minting another project and moving everything into it.
+    /// than minting another space and moving everything into it.
     @Test func migrationIsIdempotent() throws {
         let temp = try legacyStore(boardNames: ["Alpha", "Beta"])
         temp.service.bootstrap()
-        let projectID = temp.service.activeProjectID
+        let projectID = temp.service.activeSpaceID
 
         temp.service.bootstrap()
 
-        #expect(temp.service.projects.count == 1)
-        #expect(temp.service.activeProjectID == projectID)
+        #expect(temp.service.spaces.count == 1)
+        #expect(temp.service.activeSpaceID == projectID)
         #expect(temp.service.boards.count == 2)
     }
 
-    @Test func aBoardAlreadyInAProjectIsLeftAlone() throws {
+    @Test func aBoardAlreadyInASpaceIsLeftAlone() throws {
         let temp = try TemporaryStore(bootstrap: false)
         let context = temp.service.context!
         let keeper = ProjectEntity(name: "Keeper")
@@ -71,15 +71,15 @@ struct ProjectMigrationTests {
 
         temp.service.bootstrap()
 
-        #expect(temp.service.projects.count == 1)
+        #expect(temp.service.spaces.count == 1)
         #expect(temp.service.boards.first?.name == "Mine")
     }
 
-    @Test func anEmptyStoreGetsAProjectAndABoard() throws {
+    @Test func anEmptyStoreGetsASpaceAndABoard() throws {
         let temp = try TemporaryStore(bootstrap: false)
         temp.service.bootstrap()
 
-        #expect(temp.service.projects.count == 1)
+        #expect(temp.service.spaces.count == 1)
         #expect(temp.service.boards.count == 1)
         #expect(temp.service.activeBoardID != nil)
     }
@@ -92,82 +92,82 @@ struct ProjectMigrationTests {
 
         let reread = try temp.reopen()
         let boards = try reread.fetch(FetchDescriptor<BoardEntity>())
-        let projects = try reread.fetch(FetchDescriptor<ProjectEntity>())
+        let spaces = try reread.fetch(FetchDescriptor<ProjectEntity>())
 
-        #expect(projects.count == 1)
+        #expect(spaces.count == 1)
         #expect(boards.count == 2)
-        #expect(boards.allSatisfy { $0.projectID == projects.first?.id })
+        #expect(boards.allSatisfy { $0.projectID == spaces.first?.id })
     }
 }
 
 @MainActor
-struct ProjectScopingTests {
+struct SpaceScopingTests {
 
-    @Test func boardsAreScopedToTheActiveProject() throws {
+    @Test func boardsAreScopedToTheActiveSpace() throws {
         let temp = try TemporaryStore()
-        let firstProject = temp.service.activeProjectID
+        let firstSpace = temp.service.activeSpaceID
         temp.service.createBoard()
         #expect(temp.service.boards.count == 2)
 
-        temp.service.createProject()
-        let secondProject = temp.service.activeProjectID
-        #expect(secondProject != firstProject)
-        // A new project starts with one board of its own, not the other's.
+        temp.service.createSpace()
+        let secondSpace = temp.service.activeSpaceID
+        #expect(secondSpace != firstSpace)
+        // A new space starts with one board of its own, not the other's.
         #expect(temp.service.boards.count == 1)
 
-        temp.service.selectProject(id: firstProject!)
+        temp.service.selectSpace(id: firstSpace!)
         #expect(temp.service.boards.count == 2)
     }
 
-    @Test func switchingProjectSelectsABoardInIt() throws {
+    @Test func switchingSpaceSelectsABoardInIt() throws {
         let temp = try TemporaryStore()
-        temp.service.createProject()
-        let second = temp.service.activeProjectID!
+        temp.service.createSpace()
+        let second = temp.service.activeSpaceID!
 
         let selected = temp.service.activeBoardID
         #expect(selected != nil)
         #expect(temp.service.boards.contains { $0.id == selected })
-        #expect(temp.service.activeProjectID == second)
+        #expect(temp.service.activeSpaceID == second)
     }
 
-    @Test func renamingAProjectShowsImmediately() throws {
+    @Test func renamingASpaceShowsImmediately() throws {
         let temp = try TemporaryStore()
-        let id = temp.service.activeProjectID!
-        temp.service.renameProject(id: id, name: "  Fieldwork  ")
-        #expect(temp.service.activeProjectName == "Fieldwork")
-        #expect(temp.service.projects.first?.name == "Fieldwork")
+        let id = temp.service.activeSpaceID!
+        temp.service.renameSpace(id: id, name: "  Fieldwork  ")
+        #expect(temp.service.activeSpaceName == "Fieldwork")
+        #expect(temp.service.spaces.first?.name == "Fieldwork")
     }
 
     @Test func anEmptyRenameIsIgnored() throws {
         let temp = try TemporaryStore()
-        let id = temp.service.activeProjectID!
-        let original = temp.service.activeProjectName
-        temp.service.renameProject(id: id, name: "   ")
-        #expect(temp.service.activeProjectName == original)
+        let id = temp.service.activeSpaceID!
+        let original = temp.service.activeSpaceName
+        temp.service.renameSpace(id: id, name: "   ")
+        #expect(temp.service.activeSpaceName == original)
     }
 
-    @Test func theLastProjectCannotBeDeleted() throws {
+    @Test func theLastSpaceCannotBeDeleted() throws {
         let temp = try TemporaryStore()
-        let id = temp.service.activeProjectID!
-        temp.service.deleteProject(id: id)
-        #expect(temp.service.projects.count == 1)
-        #expect(temp.service.activeProjectID == id)
+        let id = temp.service.activeSpaceID!
+        temp.service.deleteSpace(id: id)
+        #expect(temp.service.spaces.count == 1)
+        #expect(temp.service.activeSpaceID == id)
     }
 
-    @Test func deletingAProjectTakesItsBoardsAndLeavesTheOthers() throws {
+    @Test func deletingASpaceTakesItsBoardsAndLeavesTheOthers() throws {
         let temp = try TemporaryStore()
-        let keep = temp.service.activeProjectID!
+        let keep = temp.service.activeSpaceID!
         temp.service.createBoard()
 
-        temp.service.createProject()
-        let doomed = temp.service.activeProjectID!
+        temp.service.createSpace()
+        let doomed = temp.service.activeSpaceID!
         temp.service.createBoard()
         let doomedBoardIDs = Set(temp.service.boards.map(\.id))
 
-        temp.service.deleteProject(id: doomed)
+        temp.service.deleteSpace(id: doomed)
 
-        #expect(temp.service.projects.count == 1)
-        #expect(temp.service.activeProjectID == keep)
+        #expect(temp.service.spaces.count == 1)
+        #expect(temp.service.activeSpaceID == keep)
         #expect(temp.service.boards.count == 2)
         #expect(temp.service.boards.allSatisfy { !doomedBoardIDs.contains($0.id) })
 
