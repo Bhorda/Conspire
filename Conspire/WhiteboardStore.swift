@@ -40,13 +40,6 @@ struct Link: Identifiable, Hashable, Codable {
     }
 
     /// True when either end is pinned to an image.
-    ///
-    /// Decides whether the string settles into place or tracks exactly. An
-    /// image is a Core Animation layer with actions disabled, so it moves with
-    /// no easing; a string eased over 200ms visibly comes unstuck from its pin
-    /// while the picture is dragged, and catches up afterwards. Notes *do*
-    /// settle, and their strings settle with them, so this is deliberately
-    /// about pins rather than about whether a drag is happening.
     var touchesPin: Bool {
         if case .pin = from { return true }
         if case .pin = to { return true }
@@ -512,6 +505,24 @@ final class WhiteboardStore: ObservableObject {
     }
 
     /// Nearest link to a world-space point within `radius`, measured against the actual curve.
+    /// Whether a string should sit exactly on its ends rather than easing to
+    /// them.
+    ///
+    /// A string normally eases, so it glides along with a note being placed. A
+    /// pinned end is the exception: the picture it is pinned to is a Core
+    /// Animation layer with actions disabled, so it moves with no easing at
+    /// all, and an eased string visibly comes unstuck from its pin and catches
+    /// up afterwards.
+    ///
+    /// But only while the picture or the pin is the thing being moved. When it
+    /// is the *note* at the other end being put down, the string should ease
+    /// along with it like any other — making every pinned string snap, whatever
+    /// was moving, was too broad a rule, and it showed as a string jumping into
+    /// place while the notes it was attached to were still gliding there.
+    func linkTracksExactly(_ link: Link) -> Bool {
+        link.touchesPin && isReshapingSomething
+    }
+
     func pickLink(atWorld point: CGPoint, radius: CGFloat = 14) -> LinkID? {
         var bestID: LinkID? = nil
         var bestDist = radius

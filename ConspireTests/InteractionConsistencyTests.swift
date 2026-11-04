@@ -409,3 +409,128 @@ struct CameraAnimationTests {
     }
 
 }
+
+// MARK: - Strings over pictures
+
+/// Strings are drawn without hit-testing and picked by world position from the
+/// canvas below, but a picture's interaction layer sits above them — so a
+/// string crossing a photo highlighted under the pointer and then selected the
+/// photo when clicked.
+@MainActor
+struct StringOverPictureTests {
+
+    /// Two real notes with a string between them, and a picture sitting on the
+    /// middle of that string — the arrangement where the picture used to take
+    /// the click.
+    private func boardWithAStringUnderAPicture() throws
+        -> (store: WhiteboardStore, asset: ImageAsset, link: Link) {
+        let temp = try TemporaryStore()
+        let store = temp.store
+        let left = try #require(temp.service.createNote(atWorldCenter: CGPoint(x: -400, y: 0), colour: 0))
+        let right = try #require(temp.service.createNote(atWorldCenter: CGPoint(x: 800, y: 0), colour: 0))
+
+        let link = Link(from: .note(left), to: .note(right), colorIndex: 0)
+        store.links[link.id] = link
+        // Where the string actually runs, rather than where a straight line
+        // between the notes would: it is a quad curve, so this is its own
+        // midpoint at t = 0.5.
+        let geo = try #require(store.curveGeometry(for: link))
+        let middle = CGPoint(
+            x: 0.25 * geo.a.x + 0.5 * geo.control.x + 0.25 * geo.b.x,
+            y: 0.25 * geo.a.y + 0.5 * geo.control.y + 0.25 * geo.b.y
+        )
+
+        let asset = ImageAsset(
+            worldRect: CGRect(x: middle.x - 200, y: middle.y - 100, width: 400, height: 200),
+            zOrder: 0,
+            nativePixelSize: CGSize(width: 400, height: 200),
+            displayPixelCap: 400
+        )
+        store.images = [asset]
+        return (store, asset, link)
+    }
+
+    @Test func clickingAStringWhereItCrossesAPictureSelectsTheString() throws {
+        let (store, asset, link) = try boardWithAStringUnderAPicture()
+
+        // Dead centre of the picture, which is where the string runs.
+        store.handleImageTap(asset.id, atNormalised: (u: 0.5, v: 0.5))
+
+        #expect(store.selectedLinkID == link.id)
+        #expect(store.selectedImageID == nil, "the picture took the click")
+    }
+
+    @Test func clickingThePictureAwayFromTheStringStillSelectsThePicture() throws {
+        let (store, asset, _) = try boardWithAStringUnderAPicture()
+
+        // Top edge, well clear of a string across the middle.
+        store.handleImageTap(asset.id, atNormalised: (u: 0.5, v: 0.02))
+
+        #expect(store.selectedImageID == asset.id)
+        #expect(store.selectedLinkID == nil)
+    }
+
+    /// The string tool still wins: with it up, a click on a picture pins the
+    /// point, string underneath or not.
+    @Test func theStringToolStillOutranksAStringUnderneath() throws {
+        let (store, asset, _) = try boardWithAStringUnderAPicture()
+        store.placementMode = .string
+
+        store.handleImageTap(asset.id, atNormalised: (u: 0.5, v: 0.5))
+
+        #expect(store.pins.count == 1, "the click did not pin")
+        #expect(store.selectedLinkID == nil)
+    }
+}
+
+// MARK: - A pinned string's animation
+
+/// Every pinned string used to snap into place, whatever was moving — which
+/// showed as a string jumping to its destination while the notes it joined were
+/// still gliding there.
+@MainActor
+struct PinnedStringAnimationTests {
+
+    private func pinnedLink(_ store: WhiteboardStore) -> Link {
+        let asset = ImageAsset(
+            worldRect: CGRect(x: 0, y: 0, width: 400, height: 200),
+            zOrder: 0,
+            nativePixelSize: CGSize(width: 400, height: 200),
+            displayPixelCap: 400
+        )
+        store.images = [asset]
+        let pin = ImagePin(imageID: asset.id, u: 0.5, v: 0.5)
+        store.pins = [pin.id: pin]
+        return Link(from: .pin(pin.id), to: .note(UUID()), colorIndex: 0)
+    }
+
+    @Test func aPinnedStringEasesWhileItIsTheNoteThatIsMoving() {
+        let store = WhiteboardStore()
+        #expect(!store.linkTracksExactly(pinnedLink(store)))
+    }
+
+    @Test func aPinnedStringTracksExactlyWhileThePictureIsMoving() {
+        let store = WhiteboardStore()
+        let link = pinnedLink(store)
+        store.beginImageMove(id: store.images[0].id, atWorld: CGPoint(x: 10, y: 10))
+
+        #expect(store.linkTracksExactly(link))
+
+        store.endImageGesture()
+        #expect(!store.linkTracksExactly(link))
+    }
+
+    /// A string between two notes never tracks exactly, whatever is happening.
+    @Test func anUnpinnedStringAlwaysEases() {
+        let store = WhiteboardStore()
+        let link = Link(from: .note(UUID()), to: .note(UUID()), colorIndex: 0)
+        #expect(!store.linkTracksExactly(link))
+
+        store.fields = [Field(ring: FieldGeometry.normalize((0..<48).map { i in
+            let a = CGFloat(i) / 48 * .pi * 2
+            return CGPoint(x: 200 + cos(a) * 120, y: 200 + sin(a) * 120)
+        }, passes: 1), colourIndex: 0, label: "F")]
+        store.beginFieldGesture(atRoot: CGPoint(x: 320, y: 200))
+        #expect(!store.linkTracksExactly(link))
+    }
+}

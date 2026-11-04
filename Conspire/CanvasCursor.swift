@@ -3,6 +3,7 @@
 //  Conspire
 //
 
+import AppKit
 import SwiftUI
 
 /// What the pointer should look like on the canvas.
@@ -55,14 +56,108 @@ extension CanvasCursor {
         case .grabbing:
             return .grabActive
         case .pencil:
-            // `pencil`'s tip is at its lower left, which is where the point
-            // lands on the canvas.
-            return .image(Image(systemName: "pencil"), hotSpot: .bottomLeading)
+            return .image(CursorImage.pencil, hotSpot: CursorImage.pencilTip)
         case .crosshair:
-            return .image(Image(systemName: "plus"), hotSpot: .center)
+            return .image(CursorImage.crosshair, hotSpot: .center)
         case .resizeCorner:
             return .frameResize(position: .bottomTrailing)
         }
+    }
+}
+
+/// The two cursor images we draw ourselves.
+///
+/// Drawn into a bitmap of known size rather than handed to `PointerStyle` as a
+/// bare `Image(systemName:)`. A bare symbol has no font environment for a
+/// pointer style to size it against, so what it renders at — or whether it
+/// renders at all — is not ours to decide. Drawing it means the size, the
+/// colour and, most of all, the hot spot are where this file says they are
+/// instead of somewhere inside a glyph's own padding.
+///
+/// White with a dark edge, like every macOS pointer, because the canvas can
+/// have anything behind it: a pale note, a dark photograph, bare board.
+enum CursorImage {
+    /// Margin round the drawing, so the dark edge is not clipped. The hot spot
+    /// is derived from it rather than guessed.
+    private static let pad: CGFloat = 2
+
+    /// A crosshair with a gap at the middle, so the point being aimed at is not
+    /// under ink. An odd number of points across, so there is a true centre.
+    static let crosshair: Image = {
+        let side: CGFloat = 23
+        let image = NSImage(size: CGSize(width: side, height: side), flipped: false) { _ in
+            let mid = side / 2
+            let arm: CGFloat = 9
+            let gap: CGFloat = 2.5
+            let path = NSBezierPath()
+            for (from, to) in [
+                (CGPoint(x: mid - arm, y: mid), CGPoint(x: mid - gap, y: mid)),
+                (CGPoint(x: mid + gap, y: mid), CGPoint(x: mid + arm, y: mid)),
+                (CGPoint(x: mid, y: mid - arm), CGPoint(x: mid, y: mid - gap)),
+                (CGPoint(x: mid, y: mid + gap), CGPoint(x: mid, y: mid + arm)),
+            ] {
+                path.move(to: from)
+                path.line(to: to)
+            }
+            // The dark edge first, then the white on top of it.
+            NSColor.black.withAlphaComponent(0.75).setStroke()
+            path.lineWidth = 3.5
+            path.stroke()
+            NSColor.white.setStroke()
+            path.lineWidth = 1.5
+            path.stroke()
+            return true
+        }
+        return Image(nsImage: image)
+    }()
+
+    static let pencil: Image = symbol("pencil", pointSize: 17)
+
+    /// The pencil's point, which is at the bottom left of the glyph — inset by
+    /// the margin the drawing added, which is why this is computed rather than
+    /// just `.bottomLeading`.
+    static let pencilTip: UnitPoint = {
+        let side = symbolSide(pointSize: 17)
+        return UnitPoint(x: pad / side, y: 1 - pad / side)
+    }()
+
+    private static func symbolSide(pointSize: CGFloat) -> CGFloat {
+        pointSize + pad * 2
+    }
+
+    private static func symbol(_ name: String, pointSize: CGFloat) -> Image {
+        let side = symbolSide(pointSize: pointSize)
+        // Coloured by the configuration, not by the fill colour at draw time:
+        // a template image is tinted by whatever is drawing it, which inside an
+        // `NSImage` drawing handler is nothing in particular.
+        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        guard let glyph = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config)
+        else {
+            return Image(systemName: name)
+        }
+        glyph.isTemplate = false
+
+        let canvas = NSImage(size: CGSize(width: side, height: side), flipped: false) { _ in
+            let origin = CGPoint(
+                x: (side - glyph.size.width) / 2,
+                y: (side - glyph.size.height) / 2
+            )
+            let rect = CGRect(origin: origin, size: glyph.size)
+            // The dark edge is a shadow in every direction rather than an
+            // outline, which a template image cannot give us.
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.8)
+            shadow.shadowBlurRadius = 1.6
+            shadow.shadowOffset = .zero
+            NSGraphicsContext.current?.saveGraphicsState()
+            shadow.set()
+            glyph.draw(in: rect)
+            NSGraphicsContext.current?.restoreGraphicsState()
+            return true
+        }
+        return Image(nsImage: canvas)
     }
 }
 

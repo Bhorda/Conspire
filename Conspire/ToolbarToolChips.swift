@@ -58,7 +58,7 @@ struct CursorToolBadgeView: View {
     let viewportSize: CGSize
 
     /// Below and right of the pointer's own hot spot, clear of the arrow.
-    private let offset = CGSize(width: 13, height: 15)
+    private let offset = CGSize(width: 19, height: 21)
     private let box: CGFloat = 16
 
     private var badge: (symbol: String, colour: Color)? {

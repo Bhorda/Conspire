@@ -66,8 +66,12 @@ struct WhiteboardRootView: View {
                     stringColour(link.colorIndex).opacity(stringAlpha),
                     style: StrokeStyle(lineWidth: linkWidth(for: link), lineCap: .round)
                 )
-                // A pinned end tracks its picture exactly; see `Link.touchesPin`.
-                .animation(link.touchesPin ? nil : WhiteboardStyle.notePlacementAnimation, value: curve)
+                // A pinned end tracks its picture exactly, but only while the
+                // picture is what is moving; see `linkTracksExactly`.
+                .animation(
+                    store.linkTracksExactly(link) ? nil : WhiteboardStyle.notePlacementAnimation,
+                    value: curve
+                )
         }
     }
 

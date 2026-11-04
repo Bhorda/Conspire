@@ -71,6 +71,19 @@ extension WhiteboardStore {
             pinAndLink(imageID: id, u: position.u, v: position.v)
             return
         }
+        // A string crossing a picture is still a string. Strings are drawn
+        // without hit-testing and picked by world position from the canvas
+        // below, but a picture's interaction layer sits above them — so one
+        // passing over a photo highlighted under the pointer and then selected
+        // the photo when clicked. The click is still the picture's if there is
+        // no string there.
+        if let asset = image(withID: id) {
+            let world = asset.worldPoint(u: position.u, v: position.v)
+            if let hit = pickLink(atWorld: world) {
+                selectLink(hit)
+                return
+            }
+        }
         selectImage(id)
     }
 
