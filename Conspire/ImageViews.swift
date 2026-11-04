@@ -275,26 +275,42 @@ private struct ImageControlView: View {
 
 // MARK: - Pins
 
-/// The knot where a string is tied to a note, drawn like a pin through the top
-/// of the card.
+/// The knot where a string is tied to a pile of notes, drawn like a pin
+/// through the top of the card on top.
 ///
-/// Always there, for every note a string reaches, so a note that is part of
+/// Always there, for every pile a string reaches, so a note that is part of
 /// something shows it at rest rather than only when you point at it. Screen
 /// space and the same tokens as the image pins, because it is the same idea.
+///
+/// Views rather than a `Canvas`, which is the whole point of the rewrite: a
+/// `Canvas` redraws at wherever the pile *is*, while the card and the string
+/// are both gliding there under `notePlacementAnimation`, so the knot arrived
+/// first and sat off the card until they caught up. One view per knot, with
+/// that same animation driven by the same world point, puts all three on one
+/// curve.
+///
+/// The animation is keyed on the **world** point, not the screen point it is
+/// positioned at: panning or zooming changes the screen point and leaves the
+/// world point alone, so the camera still moves the knot instantly instead of
+/// easing it across the viewport a fifth of a second late.
 struct StringKnotOverlayView: View {
     @ObservedObject var store: WhiteboardStore
 
     var body: some View {
-        Canvas(opaque: false, rendersAsynchronously: false) { context, _ in
-            let r = WhiteboardStyle.pinRadius
-            for root in store.stringKnotRootPoints() {
-                let circle = Path(
-                    ellipseIn: CGRect(x: root.x - r, y: root.y - r, width: r * 2, height: r * 2)
-                )
-                context.fill(circle, with: .color(WhiteboardStyle.pinColor))
-                context.stroke(
-                    circle, with: .color(WhiteboardStyle.pinBorderColor), lineWidth: 1.5
-                )
+        ZStack(alignment: .topLeading) {
+            ForEach(store.stringKnots()) { knot in
+                let d = WhiteboardStyle.pinRadius * 2
+                Circle()
+                    .fill(WhiteboardStyle.pinColor)
+                    .overlay(
+                        Circle().strokeBorder(WhiteboardStyle.pinBorderColor, lineWidth: 1.5)
+                    )
+                    .frame(width: d, height: d)
+                    .position(
+                        x: knot.world.x * store.canvasScale + store.pixelSnappedPan.width,
+                        y: knot.world.y * store.canvasScale + store.pixelSnappedPan.height
+                    )
+                    .animation(WhiteboardStyle.notePlacementAnimation, value: knot.world)
             }
         }
         .allowsHitTesting(false)

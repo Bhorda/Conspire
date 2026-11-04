@@ -310,16 +310,10 @@ struct WhiteboardRootView: View {
                         .frame(width: proxy.size.width, height: proxy.size.height)
                 }
 
-                // Strings layer (plain Shapes, not Canvas: Canvas clips to its own bounds,
-                // which hides links whose world coordinates fall outside the viewport rect).
+                // A field's name belongs to the field, so it stays down here
+                // with it, under the notes standing in it.
                 ZStack(alignment: .topLeading) {
                     FieldLabelsView(store: store)
-                    if store.stringVisibility != .hidden {
-                        ForEach(Array(store.links.values)) { link in
-                            linkShape(for: link)
-                        }
-                        draftShape()
-                    }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
                 .scaleEffect(store.canvasScale , anchor: .topLeading)
@@ -346,6 +340,26 @@ struct WhiteboardRootView: View {
                 }
                 .scaleEffect(store.canvasScale , anchor: .topLeading)
                 .offset(x: store.pixelSnappedPan.width, y: store.pixelSnappedPan.height)
+
+                // Strings, over the notes rather than under them: a string is
+                // the thing you drew between two cards, and a card that
+                // happened to be in the way used to cut it in half.
+                //
+                // Plain Shapes, not a Canvas: a Canvas clips to its own bounds,
+                // which hid links whose world coordinates fall outside the
+                // viewport rect.
+                ZStack(alignment: .topLeading) {
+                    if store.stringVisibility != .hidden {
+                        ForEach(Array(store.links.values)) { link in
+                            linkShape(for: link)
+                        }
+                        draftShape()
+                    }
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                .scaleEffect(store.canvasScale , anchor: .topLeading)
+                .offset(x: store.pixelSnappedPan.width, y: store.pixelSnappedPan.height)
+                .allowsHitTesting(false)
 
                 // Draft stroke, hover falloff, selection and handles — above the
                 // notes, and likewise drawn in screen space.
@@ -906,6 +920,11 @@ private struct LinkLabelsView: View {
                             x: mid.x * store.canvasScale + store.pixelSnappedPan.width,
                             y: mid.y * store.canvasScale + store.pixelSnappedPan.height
                         )
+                        // On the same curve as the string it sits on, keyed on
+                        // the world midpoint so the camera still moves it
+                        // instantly. Without this the label jumped to the new
+                        // middle while the string was still gliding there.
+                        .animation(WhiteboardStyle.notePlacementAnimation, value: mid)
                 }
             }
         }

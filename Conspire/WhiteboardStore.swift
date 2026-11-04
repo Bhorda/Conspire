@@ -70,6 +70,14 @@ struct LinkCurveGeometry: Equatable {
     var b: CGPoint
 }
 
+/// A knot to draw, in world space: the pin one pile of notes hangs from.
+struct StringKnot: Identifiable, Equatable {
+    /// The pile, so a stack keeps one knot across redraws and the view can
+    /// animate that knot from where it was to where it is.
+    let id: String
+    let world: CGPoint
+}
+
 enum LinkVisibility: CaseIterable {
     case hidden, dimmed, full
 
@@ -1929,23 +1937,35 @@ final class WhiteboardStore: ObservableObject {
         return groups
     }
 
+    /// The group a note is in right now, wherever that is: on the board, in
+    /// hand, or riding along with a stamp being placed.
+    func groupContaining(noteID: UUID) -> NoteGroup? {
+        if let render = activeGroups.first(where: { $0.noteIDs.contains(noteID) }) {
+            return NoteGroup(
+                id: render.id, anchor: render.anchor, zOrder: render.zOrder, noteIDs: render.noteIDs
+            )
+        }
+        return inHandGroups().first(where: { $0.noteIDs.contains(noteID) })
+    }
+
+    func group(withID gid: UUID) -> NoteGroup? {
+        if let render = activeGroups.first(where: { $0.id == gid }) {
+            return NoteGroup(
+                id: render.id, anchor: render.anchor, zOrder: render.zOrder, noteIDs: render.noteIDs
+            )
+        }
+        return inHandGroups().first(where: { $0.id == gid })
+    }
+
     func anchorPoint(for node: NodeID) -> CGPoint? {
         switch node {
         case .note(let nid):
-            if let render = activeGroups.first(where: { $0.noteIDs.contains(nid) }),
-               let idx = render.noteIDs.firstIndex(of: nid) {
-                let group = NoteGroup(id: render.id, anchor: render.anchor, zOrder: render.zOrder, noteIDs: render.noteIDs)
-                return Self.noteStringAnchorWorld(group: group, noteIndex: idx)
-            }
-            for group in inHandGroups() {
-                if let idx = group.noteIDs.firstIndex(of: nid) {
-                    return Self.noteStringAnchorWorld(group: group, noteIndex: idx)
-                }
-            }
-            return nil
+            // The stack's pin, not the card's own: see `stackStringAnchorWorld`.
+            guard let group = groupContaining(noteID: nid) else { return nil }
+            return Self.stackStringAnchorWorld(group: group)
         case .stack(let gid):
-            if let render = activeGroups.first(where: { $0.id == gid }) { return render.anchor }
-            return inHandGroups().first(where: { $0.id == gid })?.anchor
+            guard let group = group(withID: gid) else { return nil }
+            return Self.stackStringAnchorWorld(group: group)
         case .pin(let pid):
             // Pins are normalised to their image, so this follows the image
             // through any move, resize or resample with no extra bookkeeping.
@@ -1954,21 +1974,40 @@ final class WhiteboardStore: ObservableObject {
         }
     }
 
-    /// Where a string is tied to a note: the top of the card, in the middle.
+    /// The one pin a stack is hung from: the top edge of the card on top, in
+    /// the middle. Every string into the pile ties to it, however many cards
+    /// are in the pile and whichever of them the string is actually attached
+    /// to.
     ///
-    /// The centre of the card was hidden under the card itself, so a string
-    /// disappeared behind the note it joined and reappeared on the far side.
-    /// The top edge is where you would push a pin through to hang it up, which
-    /// is also what the knot is drawn as.
-    static func noteStringAnchorWorld(group: NoteGroup, noteIndex: Int) -> CGPoint {
-        let topLeft = BoardLayout.noteTopLeftWorld(group: group, noteIndex: noteIndex)
+    /// Per-card anchors read badly for two reasons. The centre of a card is
+    /// hidden under the card itself, so a string disappeared behind the note it
+    /// joined and reappeared on the far side — hence the top edge, which is
+    /// where you would push a pin through to hang it up, and which is what the
+    /// knot is drawn as. And each card in a stack sits at its own depth offset,
+    /// so cycling the pile shuffled every string's end around it; the cards
+    /// were only changing places, which is not something the strings should
+    /// have noticed. One pin per pile means they do not.
+    ///
+    /// `count - 1` rather than 0 because `stackDepthOffset` goes up the screen:
+    /// the last card is the one on top, and its top edge is the top of the
+    /// pile. Cycling reorders the ids and leaves the count alone, so this point
+    /// does not move.
+    static func stackStringAnchorWorld(group: NoteGroup) -> CGPoint {
+        let topCard = max(0, group.noteIDs.count - 1)
+        let topLeft = BoardLayout.noteTopLeftWorld(group: group, noteIndex: topCard)
         return CGPoint(x: topLeft.x + WhiteboardStyle.noteSize.width / 2, y: topLeft.y)
     }
 
-    /// Every knot to draw: one per note or stack a string is tied to, in root
-    /// space. A string being drawn counts, so its first end is marked before
-    /// the second is chosen.
-    func stringKnotRootPoints() -> [CGPoint] {
+    /// Every knot to draw: one per pile a string is tied to, in world space. A
+    /// string being drawn counts, so its first end is marked before the second
+    /// is chosen.
+    ///
+    /// Keyed by the pile rather than the endpoint, so three strings into the
+    /// same stack — or a string to the stack and another to a card in it — draw
+    /// one knot and not three in the same spot. World space rather than root,
+    /// because the view animates the knot off this value and panning must not
+    /// look like the pile moving.
+    func stringKnots() -> [StringKnot] {
         var nodes = Set<NodeID>()
         for link in links.values {
             nodes.insert(link.from)
@@ -1976,14 +2015,24 @@ final class WhiteboardStore: ObservableObject {
         }
         if let draft = linkDraftSource { nodes.insert(draft) }
 
-        return nodes.compactMap { node -> CGPoint? in
+        var byPile: [String: CGPoint] = [:]
+        for node in nodes {
             // Pins have their own marks already.
-            if case .pin = node { return nil }
-            guard let world = anchorPoint(for: node) else { return nil }
-            return CGPoint(
-                x: world.x * canvasScale + pixelSnappedPan.width,
-                y: world.y * canvasScale + pixelSnappedPan.height
-            )
+            guard let key = knotKey(for: node), let world = anchorPoint(for: node) else { continue }
+            byPile[key] = world
+        }
+        return byPile
+            .map { StringKnot(id: $0.key, world: $0.value) }
+            .sorted { $0.id < $1.id }
+    }
+
+    /// Which pile's knot this endpoint shares, or nil for an endpoint that is
+    /// marked some other way.
+    private func knotKey(for node: NodeID) -> String? {
+        switch node {
+        case .note(let nid): return groupContaining(noteID: nid)?.id.uuidString
+        case .stack(let gid): return gid.uuidString
+        case .pin: return nil
         }
     }
 

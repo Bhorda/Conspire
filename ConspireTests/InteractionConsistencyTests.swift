@@ -567,13 +567,13 @@ struct StringKnotTests {
         _ = try #require(
             temp.service.createNote(atWorldCenter: CGPoint(x: 900, y: 900), colour: 0)
         )
-        #expect(temp.store.stringKnotRootPoints().isEmpty, "a bare note should have no knot")
+        #expect(temp.store.stringKnots().isEmpty, "a bare note should have no knot")
 
         let link = Link(from: .note(strung), to: .note(UUID()), colorIndex: 0)
         temp.store.links[link.id] = link
 
         // One knot: the far end is a note that is not on this board.
-        #expect(temp.store.stringKnotRootPoints().count == 1)
+        #expect(temp.store.stringKnots().count == 1)
     }
 
     /// The first end of a string being drawn is marked before the second is
@@ -583,7 +583,7 @@ struct StringKnotTests {
         let noteID = try #require(temp.service.createNote(atWorldCenter: .zero, colour: 0))
 
         temp.store.beginLink(from: .note(noteID))
-        #expect(temp.store.stringKnotRootPoints().count == 1)
+        #expect(temp.store.stringKnots().count == 1)
     }
 
     /// Pins already have their own marks; a knot on top of one would be two
@@ -602,7 +602,7 @@ struct StringKnotTests {
         let link = Link(from: .pin(pin.id), to: .note(UUID()), colorIndex: 0)
         store.links[link.id] = link
 
-        #expect(store.stringKnotRootPoints().isEmpty)
+        #expect(store.stringKnots().isEmpty)
     }
 
     /// Pointing at a note used to light up every string tied to it, because the
@@ -628,6 +628,175 @@ struct StringKnotTests {
         store.updateCursor(CGPoint(x: anchor.x, y: anchor.y + 6))
         #expect(store.hoveredLinkID == nil, "the note's own string lit up")
         #expect(store.hoveredGroupID != nil, "and the note itself was not hovered")
+    }
+
+    // MARK: - One pin per pile
+
+    /// A stack of the given size at `anchor`, as one group.
+    private func makeStack(_ temp: TemporaryStore, of count: Int, at anchor: CGPoint) -> NoteGroup {
+        var ids: [UUID] = []
+        for i in 0..<count {
+            ids.append(
+                temp.service.createNote(
+                    atWorldCenter: CGPoint(x: anchor.x + CGFloat(i) * 400, y: anchor.y),
+                    colour: 0
+                )!
+            )
+        }
+        let stack = NoteGroup(id: UUID(), anchor: anchor, zOrder: 0, noteIDs: ids)
+        temp.service.replaceBoardGroups([stack])
+        return stack
+    }
+
+    /// Each card in a pile sits at its own depth offset, so a string to each of
+    /// three cards used to end at three different places around the pile. They
+    /// are one pile; they get one pin.
+    @Test func everyStringIntoAPileEndsAtTheSamePin() throws {
+        let temp = try TemporaryStore()
+        let stack = makeStack(temp, of: 3, at: CGPoint(x: 400, y: 400))
+
+        let far = UUID()
+        for nid in stack.noteIDs {
+            let link = Link(from: .note(nid), to: .note(far), colorIndex: 0)
+            temp.store.links[link.id] = link
+        }
+
+        let anchors = try stack.noteIDs.map { try #require(temp.store.anchorPoint(for: .note($0))) }
+        for a in anchors.dropFirst() {
+            #expect(a == anchors[0], "cards in one pile gave different anchors: \(anchors)")
+        }
+        #expect(temp.store.stringKnots().count == 1, "three strings into one pile drew three knots")
+    }
+
+    /// A string to the stack as a whole and a string to one of its cards are
+    /// two strings to the same pile, so they share the pin too.
+    @Test func aStackAndItsCardsShareOnePin() throws {
+        let temp = try TemporaryStore()
+        let stack = makeStack(temp, of: 2, at: CGPoint(x: 400, y: 400))
+
+        let toStack = Link(from: .stack(stack.id), to: .note(UUID()), colorIndex: 0)
+        let toCard = Link(from: .note(stack.noteIDs[0]), to: .note(UUID()), colorIndex: 0)
+        temp.store.links[toStack.id] = toStack
+        temp.store.links[toCard.id] = toCard
+
+        #expect(
+            temp.store.anchorPoint(for: .stack(stack.id))
+                == temp.store.anchorPoint(for: .note(stack.noteIDs[0]))
+        )
+        #expect(temp.store.stringKnots().count == 1)
+    }
+
+    /// The reported bug: cycling a pile only changes which card is on top, and
+    /// the strings should not notice. Before, the anchor was the clicked card's
+    /// own depth offset, so every cycle flung the ends around the pile.
+    @Test func cyclingAPileDoesNotMoveItsPin() throws {
+        let temp = try TemporaryStore()
+        let stack = makeStack(temp, of: 3, at: CGPoint(x: 400, y: 400))
+        let nid = stack.noteIDs[0]
+        let link = Link(from: .note(nid), to: .note(UUID()), colorIndex: 0)
+        temp.store.links[link.id] = link
+
+        let before = try #require(temp.store.anchorPoint(for: .note(nid)))
+        temp.store.hoveredGroupID = stack.id
+        temp.store.handleCycleForward()
+
+        // The cycle really happened, and the pin did not move with it.
+        #expect(temp.store.activeGroups.first?.noteIDs != stack.noteIDs, "nothing cycled")
+        #expect(temp.store.anchorPoint(for: .note(nid)) == before)
+        #expect(temp.store.stringKnots().first?.world == before)
+    }
+
+    /// On the card you can see, not buried under the pile. `stackDepthOffset`
+    /// goes up the screen, so that is the last card, not the first.
+    @Test func thePinIsOnTheTopCardOfThePile() throws {
+        let temp = try TemporaryStore()
+        let stack = makeStack(temp, of: 3, at: CGPoint(x: 400, y: 400))
+        let anchor = try #require(temp.store.anchorPoint(for: .note(stack.noteIDs[0])))
+
+        let top = BoardLayout.noteWorldRect(group: stack, noteIndex: 2)
+        #expect(abs(anchor.x - top.midX) < 0.0001)
+        #expect(abs(anchor.y - top.minY) < 0.0001)
+
+        // And not inside any other card, which is what "buried" would mean.
+        for i in 0..<2 {
+            #expect(
+                !BoardLayout.noteWorldRect(group: stack, noteIndex: i).contains(anchor),
+                "the pin is under card \(i)"
+            )
+        }
+    }
+
+    /// Take a card off the pile and the pile keeps its own pin: the strings
+    /// still tied to it stay where they are, and the card that left gets a pin
+    /// of its own wherever it lands.
+    @Test func aCardTakenOffThePileLeavesThePileItsPin() throws {
+        let temp = try TemporaryStore()
+        let store = temp.store
+        let stack = makeStack(temp, of: 3, at: CGPoint(x: 400, y: 400))
+        let staying = stack.noteIDs[0]
+        let leaving = stack.noteIDs[2]
+        for nid in [staying, leaving] {
+            let link = Link(from: .note(nid), to: .note(UUID()), colorIndex: 0)
+            store.links[link.id] = link
+        }
+        let pileBefore = try #require(store.anchorPoint(for: .note(staying)))
+
+        // Shift picks the top card off on its own. A drag rather than a carry,
+        // because `endDrag` commits the new board there and then.
+        #expect(
+            store.beginDrag(
+                groupID: stack.id,
+                atRootPoint: CGPoint(x: 400, y: 400),
+                modifiers: InputModifiers(shift: true, command: false, option: false)
+            )
+        )
+        store.endDrag(atRootPoint: CGPoint(x: 1_400, y: 900))
+
+        let pileAfter = try #require(store.anchorPoint(for: .note(staying)))
+        let movedTo = try #require(store.anchorPoint(for: .note(leaving)))
+
+        #expect(movedTo != pileAfter, "both ends landed on the same pin")
+        #expect(
+            abs(pileAfter.x - pileBefore.x) < 12 && abs(pileAfter.y - pileBefore.y) < 12,
+            "the pile's pin followed the card that left: \(pileBefore) → \(pileAfter)"
+        )
+        // Still on the pile's own top card, which is now the one below the one
+        // that left.
+        let pile = try #require(store.group(withID: stack.id))
+        let top = BoardLayout.noteWorldRect(group: pile, noteIndex: pile.noteIDs.count - 1)
+        #expect(abs(pileAfter.x - top.midX) < 0.0001 && abs(pileAfter.y - top.minY) < 0.0001)
+        #expect(store.stringKnots().count == 2, "two piles, two pins")
+    }
+
+    /// What makes the knot stick to the card while both are moving: they are
+    /// drawn from one world point, so one animation carries both. The knot used
+    /// to be painted straight at wherever the pile *was*, which is why it
+    /// arrived first and sat off the card until the card caught up.
+    @Test func theKnotAndTheCardItPinsComeFromOneWorldPoint() throws {
+        let temp = try TemporaryStore()
+        let store = temp.store
+        let stack = makeStack(temp, of: 2, at: CGPoint(x: 400, y: 400))
+        let link = Link(from: .note(stack.noteIDs[0]), to: .note(UUID()), colorIndex: 0)
+        store.links[link.id] = link
+
+        func knotMatchesTopCard(_ note: String) throws {
+            let knot = try #require(store.stringKnots().first)
+            let top = try #require(
+                store.noteDrawEntries.max(by: { $0.noteIndex < $1.noteIndex })
+            )
+            #expect(
+                abs(knot.world.x - (top.worldTopLeft.x + WhiteboardStyle.noteSize.width / 2)) < 0.0001
+                    && abs(knot.world.y - top.worldTopLeft.y) < 0.0001,
+                "\(note): knot at \(knot.world), top card at \(top.worldTopLeft)"
+            )
+        }
+
+        try knotMatchesTopCard("at rest")
+
+        // And mid-carry, which is when the two were visibly apart.
+        store.pickUp(groupID: stack.id, modifiers: .none)
+        store.updateCursor(CGPoint(x: 900, y: 650))
+        try knotMatchesTopCard("while carried")
     }
 
     /// The label sits here, and so does the inspector, so it had better be the

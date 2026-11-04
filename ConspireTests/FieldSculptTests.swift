@@ -104,10 +104,14 @@ private func roughness(_ ring: FieldRing, over indices: [Int]? = nil) -> CGFloat
 struct ClaySculptTests {
     private let radius: CGFloat = 150
 
+    /// `passes` is optional rather than defaulted to the style token: a default
+    /// argument is evaluated outside the actor, and `WhiteboardStyle` is on the
+    /// main one.
     private func pull(
         _ ring: FieldRing, by delta: CGSize, relaxation: CGFloat,
-        passes: Int = WhiteboardStyle.fieldClayRelaxPasses
+        passes: Int? = nil
     ) -> (ring: FieldRing, indices: [Int]) {
+        let passes = passes ?? WhiteboardStyle.fieldClayRelaxPasses
         // The store resamples before it builds the handle, for the reason
         // given in `beginFieldGesture`, so the test grabs the same ring it
         // would.
