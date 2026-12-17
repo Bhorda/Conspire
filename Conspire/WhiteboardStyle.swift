@@ -197,6 +197,11 @@ enum WhiteboardStyle {
     static let windowControlsHeight: CGFloat = 52
     static let windowControlsWidth: CGFloat = 78
 
+    /// Clearance *inside* a panel that reaches the top of the window, so its
+    /// first row clears the window's own buttons while the panel itself still
+    /// starts on the same line as every other piece of chrome.
+    static var windowControlsClearance: CGFloat { windowControlsHeight - chromeTopInset }
+
     /// The project sidebar, which floats over the content like every other
     /// panel rather than taking a column out of it.
     static let sidebarWidth: CGFloat = 292

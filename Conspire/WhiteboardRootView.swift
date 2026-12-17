@@ -157,7 +157,13 @@ struct WhiteboardRootView: View {
                 // Nothing passes through a panel.
                 .contentShape(Rectangle())
                 .padding(.leading, WhiteboardStyle.chromeInset)
-                .padding(.top, WhiteboardStyle.windowControlsHeight)
+                // The same top line as the reader's bar and the board's own
+                // chip. The panel used to start below the window's buttons
+                // instead, which left it sitting a good 30 points lower than
+                // everything else along the top of the window; the buttons are
+                // cleared inside the panel now, where only its first row has
+                // to give way to them.
+                .padding(.top, WhiteboardStyle.chromeTopInset)
                 .padding(.bottom, WhiteboardStyle.chromeInset)
                 .transition(.move(edge: .leading).combined(with: .opacity))
                 .zIndex(1)

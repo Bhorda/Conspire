@@ -58,7 +58,7 @@ struct ProjectSidebarView: View {
                 }
             )
             .padding(.horizontal, WhiteboardStyle.panelPadding)
-            .padding(.top, WhiteboardStyle.panelPadding)
+            .padding(.top, WhiteboardStyle.windowControlsClearance)
             .padding(.bottom, 8)
 
             searchField
