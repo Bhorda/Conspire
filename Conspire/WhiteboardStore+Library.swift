@@ -44,6 +44,7 @@ extension WhiteboardStore {
 
         decodeThumbnails(from: imageRows.map { (id: $0.id, data: $0.thumbnailData) })
         rebuildTextUseCounts()
+        rebuildExcerptCounts()
     }
 
     /// Patches one item's words in place. Called per keystroke, so it must not
@@ -110,6 +111,26 @@ extension WhiteboardStore {
 
     func textUseCount(_ resourceID: UUID) -> Int {
         textResourceUseCounts[resourceID] ?? 0
+    }
+
+    /// How many excerpts carry each resource.
+    ///
+    /// Every excerpt in the store, keyed by resource: a resource belongs to
+    /// one space, so there is nothing to scope and no join to make. Called
+    /// when coding changes something, not per row.
+    func rebuildExcerptCounts() {
+        guard let context = persistence?.context else {
+            textResourceExcerptCounts = [:]
+            return
+        }
+        let rows = (try? context.fetch(FetchDescriptor<ExcerptEntity>())) ?? []
+        var counts: [UUID: Int] = [:]
+        for excerpt in rows { counts[excerpt.textResourceID, default: 0] += 1 }
+        textResourceExcerptCounts = counts
+    }
+
+    func excerptCount(_ resourceID: UUID) -> Int {
+        textResourceExcerptCounts[resourceID] ?? 0
     }
 
     /// True when editing this note's words would change another board too —
@@ -254,6 +275,44 @@ extension WhiteboardStore {
 
     /// The edit that reaches every board. A note made from this resource shows
     /// the resource's text, so this is the only place that text changes.
+    /// Which of the code colours a resource is drawn in, or nil to let the one
+    /// derived from its id stand.
+    func setTextResourceColour(_ id: UUID, _ index: Int?) {
+        guard let entity = textResourceEntity(id: id) else { return }
+        entity.colour = index
+        entity.updatedAt = .now
+        try? persistence?.context?.save()
+        reloadTextResources()
+        onTextResourcesChanged?()
+    }
+
+    /// Puts one code under another, or back at the top with nil.
+    ///
+    /// Refuses a move that would make a loop: the parent is a plain id, so
+    /// nothing else would catch it and the sidebar would recurse for ever
+    /// trying to draw the result.
+    @discardableResult
+    func setTextResourceParent(_ id: UUID, to parent: UUID?) -> Bool {
+        guard let entity = textResourceEntity(id: id) else { return false }
+        if let parent {
+            let codes = textResources.map {
+                CodeEntry(
+                    id: $0.id, text: $0.text, colourIndex: 0, excerptCount: 0,
+                    parentID: $0.parentID
+                )
+            }
+            guard !CodeHierarchy.wouldCycle(moving: id, under: parent, in: codes) else {
+                return false
+            }
+        }
+        entity.parentID = parent
+        entity.updatedAt = .now
+        try? persistence?.context?.save()
+        reloadTextResources()
+        onTextResourcesChanged?()
+        return true
+    }
+
     func updateTextResource(_ id: UUID, text: String) {
         guard let entity = textResourceEntity(id: id) else { return }
         entity.text = text
@@ -279,12 +338,23 @@ extension WhiteboardStore {
             note.text = textResource(withID: id)?.text ?? note.text
             note.textResourceID = nil
         }
+        // The excerpts do not get the same mercy, and should not: a note has
+        // words of its own to fall back on, and an excerpt is nothing but a
+        // span of somebody else's document marked with *this*. Without the
+        // code it is a dangling reference, and the gutter would draw a bar in
+        // a colour belonging to nothing.
+        for excerpt in (try? context.fetch(
+            FetchDescriptor<ExcerptEntity>(predicate: #Predicate { $0.textResourceID == target })
+        )) ?? [] {
+            context.delete(excerpt)
+        }
         if let entity = textResourceEntity(id: id) { context.delete(entity) }
         try? context.save()
         textResources.removeAll { $0.id == id }
         syncTextLookup()
         persistence?.refreshActiveBoard()
         rebuildTextUseCounts()
+        rebuildExcerptCounts()
     }
 
     // MARK: - Uses
@@ -393,9 +463,15 @@ extension WhiteboardStore {
     /// shows the resource's text rather than a copy of it.
     func placeTextResource(_ resourceID: UUID, atWorld worldCenter: CGPoint) {
         guard let resource = textResource(withID: resourceID) else { return }
+        // Deliberately not the resource's own colour. That field now means
+        // which of the eight code colours the gutter draws it in, and a note
+        // has three backgrounds — so passing it through stored a colour index
+        // no note has, which the card then quietly ignored. What ties this
+        // note to its code is the link, not the paper it is written on.
+        _ = resource
         guard let noteID = persistence?.createNote(
             atWorldCenter: worldCenter,
-            colour: resource.colour ?? noteColourPicked,
+            colour: noteColourPicked,
             textResourceID: resourceID
         ) else { return }
         rebuildTextUseCounts()

@@ -46,8 +46,29 @@ struct LibraryDragPayload: Transferable, Equatable {
         self.resourceID = id
     }
 
+    enum PayloadError: Error {
+        case notALibraryItem
+    }
+
+    /// Both directions. Exporting alone was enough while the only thing that
+    /// ever received one of these was the canvas, which decodes `CanvasDrop`
+    /// rather than this — but a `dropDestination(for: LibraryDragPayload.self)`
+    /// has to be able to *import* one, and with no importing representation
+    /// SwiftUI simply never offers the drop. That is why dragging a code onto
+    /// another code did nothing at all, not even light the row up.
+    ///
+    /// Text that is not one of ours throws, so dropping a word from TextEdit on
+    /// a code is refused rather than quietly becoming something.
     static var transferRepresentation: some TransferRepresentation {
-        ProxyRepresentation(exporting: \.encoded)
+        ProxyRepresentation(
+            exporting: \.encoded,
+            importing: { text in
+                guard let payload = LibraryDragPayload(encoded: text) else {
+                    throw PayloadError.notALibraryItem
+                }
+                return payload
+            }
+        )
     }
 }
 

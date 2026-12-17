@@ -163,6 +163,7 @@ final class WhiteboardPersistenceService: ObservableObject {
             purgeBoardScopedEntities(boardID: board.id)
             context.delete(board)
         }
+        purgeSpaceScopedDocuments(spaceID: id)
         context.delete(space)
         try? context.save()
         invalidateBoardCache()
@@ -232,6 +233,26 @@ final class WhiteboardPersistenceService: ObservableObject {
         for entity in (try? context.fetch(
             FetchDescriptor<ImagePinEntity>(predicate: #Predicate { $0.boardID == target })
         )) ?? [] { context.delete(entity) }
+    }
+
+    /// Documents and the excerpts taken from them are scoped by a plain id,
+    /// like everything else here, so deleting a space does not cascade to
+    /// them. Same hazard as `purgeBoardScopedEntities`, one level up.
+    private func purgeSpaceScopedDocuments(spaceID: UUID) {
+        guard let context else { return }
+        let target = spaceID
+        let documents = (try? context.fetch(
+            FetchDescriptor<DocumentEntity>(predicate: #Predicate { $0.spaceID == target })
+        )) ?? []
+        for document in documents {
+            let documentID = document.id
+            for excerpt in (try? context.fetch(
+                FetchDescriptor<ExcerptEntity>(
+                    predicate: #Predicate { $0.documentID == documentID }
+                )
+            )) ?? [] { context.delete(excerpt) }
+            context.delete(document)
+        }
     }
 
     func createBoard() {

@@ -28,9 +28,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		28CB548E3059A685002A0162 /* LinkEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkEntity.swift; sourceTree = "<group>"; };
 		28CF01012F8D5F310070CB31 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		28CF01022F8D5F310070CB31 /* Signing.xcconfig.template */ = {isa = PBXFileReference; lastKnownFileType = text; path = Signing.xcconfig.template; sourceTree = "<group>"; };
-		28CB548E3059A685002A0162 /* LinkEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkEntity.swift; sourceTree = "<group>"; };
 		28E485202F8D5F310070CB31 /* Conspire.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Conspire.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		28E4852D2F8D5F320070CB31 /* ConspireTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ConspireTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		28E485372F8D5F320070CB31 /* ConspireUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ConspireUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };

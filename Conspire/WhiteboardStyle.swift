@@ -37,6 +37,45 @@ enum WhiteboardStyle {
         Color(red: 0.55, green: 0.85, blue: 0.55)  // green-ish
     ]
 
+    // MARK: - Codes
+
+    /// Colours a code can be given, in the order they are handed out.
+    ///
+    /// Eight rather than the board's three: a codebook is a list of dozens,
+    /// and a colour is only worth anything while it still picks one out of
+    /// what is around it. They are the bars in the gutter, so they are chosen
+    /// to be told apart at four points wide.
+    static let codeColours = [
+        Color(red: 0.95, green: 0.45, blue: 0.45),
+        Color(red: 0.45, green: 0.70, blue: 0.95),
+        Color(red: 0.55, green: 0.85, blue: 0.55),
+        Color(red: 0.97, green: 0.75, blue: 0.35),
+        Color(red: 0.75, green: 0.60, blue: 0.95),
+        Color(red: 0.40, green: 0.80, blue: 0.78),
+        Color(red: 0.95, green: 0.60, blue: 0.80),
+        Color(red: 0.70, green: 0.72, blue: 0.45),
+    ]
+
+    /// One faint wash over anything coded, deepening where codes overlap.
+    static let codeTintBase: Double = 0.10
+    static let codeTintPerDepth: Double = 0.06
+    static let codeTintCeiling: Double = 0.30
+    /// The gutter: bar width, the gap between lanes, and how many lanes are
+    /// drawn before it stops growing.
+    static let codeBarWidth: CGFloat = 4
+    static let codeLaneSpacing: CGFloat = 3
+    static let codeMaxLanes: Int = 5
+
+    static func codeColour(_ index: Int) -> Color {
+        codeColours[((index % codeColours.count) + codeColours.count) % codeColours.count]
+    }
+
+    /// The gutter is as wide as it needs to be, within reason.
+    static func codeGutterWidth(lanes: Int) -> CGFloat {
+        let shown = max(1, min(lanes, codeMaxLanes))
+        return CGFloat(shown) * (codeBarWidth + codeLaneSpacing) + codeLaneSpacing
+    }
+
     // MARK: - Fields (zones)
 
     /// Field fills. Drawn with `.multiply` so overlapping fields read as a
@@ -146,7 +185,24 @@ enum WhiteboardStyle {
     static let chromeInset: CGFloat = 20
     /// Top inset. Larger than the rest because the window has no title bar, so
     /// anything at the top would otherwise sit under the traffic lights.
-    static let chromeTopInset: CGFloat = 52
+    static let chromeTopInset: CGFloat = 20
+
+    /// Room for the window's own buttons, for chrome that would otherwise sit
+    /// under them.
+    ///
+    /// Separate from `chromeTopInset`, which used to carry both jobs at 52 and
+    /// so pushed every floating bar a traffic light's height down the window
+    /// whether or not anything was up there. Only a row starting at the very
+    /// top left of the window needs this.
+    static let windowControlsHeight: CGFloat = 52
+    static let windowControlsWidth: CGFloat = 78
+
+    /// The project sidebar, which floats over the content like every other
+    /// panel rather than taking a column out of it.
+    static let sidebarWidth: CGFloat = 292
+    /// How much of the window it covers, its margins included — what chrome
+    /// at the top left has to clear to sit beside it.
+    static var sidebarSpace: CGFloat { sidebarWidth + chromeInset * 2 }
     /// The one gap between chrome elements and between groups of them.
     static let chromeSpacing: CGFloat = 10
     /// Library previews: full panel width, this tall, cropped to fill.

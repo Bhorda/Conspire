@@ -153,7 +153,6 @@ private struct DragSession {
 final class WhiteboardStore: ObservableObject {
     @Published var editingNoteID: UUID?
     /// When true, sidebar board-name `TextField` is active; canvas must not swallow Backspace/delete.
-    @Published var isBoardListRenaming: Bool = false
     @Published var hoveredGroupID: UUID?
     /// The note whose inspector is showing. Notes were the only object on the
     /// canvas without a selection, which is why their controls had to live on
@@ -232,6 +231,14 @@ final class WhiteboardStore: ObservableObject {
     /// Notes per text item, across the space. Cached: every note is a
     /// library item now, so this is read far too often to recount.
     @Published var textResourceUseCounts: [UUID: Int] = [:]
+    /// How many excerpts carry each text resource — how much of the study
+    /// says this. Cached for the same reason the board counts are: the
+    /// library draws every row on every render.
+    @Published var textResourceExcerptCounts: [UUID: Int] = [:]
+    /// Fired when the library's words, colours or nesting change, so the
+    /// codebook in the sidebar can catch up. The other direction — coding in a
+    /// transcript reaching the library — is `DocumentStore.onExcerptsChanged`.
+    var onTextResourcesChanged: (() -> Void)?
     /// Decoded 256px grid thumbnails, by resource id.
     @Published var imageThumbnails: [UUID: CGImage] = [:]
     /// Called after `locate` switches board, so the view can reload the rest of

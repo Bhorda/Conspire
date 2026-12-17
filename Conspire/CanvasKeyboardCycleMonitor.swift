@@ -56,9 +56,19 @@ final class CanvasKeyboardCycleHostView: NSView {
             guard let self, let store = self.store else { return event }
             guard let win = self.window, event.window === win else { return event }
 
+            // Anything with a text view as first responder owns its own keys.
+            //
+            // This used to ask the store whether a note was being edited or a
+            // board renamed, which named the two places the board happened to
+            // know about — so every *other* field in the app lost Backspace to
+            // note deletion and 1/2/3 to the colour shortcuts. The code field
+            // in the reader was the one that made it obvious. Asking the
+            // responder chain is the question that was meant all along, and it
+            // covers a SwiftUI `TextField` too, whose field editor is an
+            // `NSTextView`.
             let isEditingText = MainActor.assumeIsolated {
-                store.editingNoteID != nil || store.isBoardListRenaming
-            }
+                store.editingNoteID != nil
+            } || self.window?.firstResponder is NSTextView
 
             if event.keyCode == KeyCode.delete {
                 // Let Backspace reach focused TextFields (note body or sidebar board rename).

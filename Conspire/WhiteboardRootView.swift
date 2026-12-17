@@ -11,18 +11,15 @@ struct WhiteboardRootView: View {
     @Environment(\.undoManager) private var undoManager
     @StateObject private var store = WhiteboardStore()
     @StateObject private var persistence = WhiteboardPersistenceService()
+    @StateObject private var documents = DocumentStore()
     @AppStorage("isSidebarCollapsed") private var isSidebarCollapsed: Bool = true
-    @AppStorage("isLibraryCollapsed") private var isLibraryCollapsed: Bool = true
-    @AppStorage("libraryTab") private var libraryTab: LibraryTab = .images
     @AppStorage("showDebugHUD") private var showDebugHUD: Bool = false
     @State private var didBootstrap = false
-    @State private var renameBoardID: UUID?
-    @State private var renameDraft: String = ""
-    @State private var pendingDeleteBoardID: UUID?
-    @State private var pendingDeleteBoardName: String = ""
-    @State private var isRenamingSpace = false
-    @State private var spaceRenameDraft: String = ""
-    @State private var isConfirmingSpaceDelete = false
+    /// The canvas's own size, which is the window minus the sidebar.
+    @State private var canvasSize: CGSize = .zero
+    /// Whether the selected code note is showing what is under it. Closed again
+    /// whenever the selection moves, because it belongs to that note.
+    @State private var showingNoteQuotes = false
     
     @State private var shiftHeld = false
     @State private var commandHeld = false
@@ -97,165 +94,9 @@ struct WhiteboardRootView: View {
         .chromeChip(in: .circle)
     }
 
-    /// The boards in the current space, with the space switcher as its
-    /// header.
-    private var boardListPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                spaceMenu
-                Spacer()
-                Button {
-                    commitPendingRenameIfNeeded()
-                    persistence.createBoard()
-                    syncStoreBoardMeta()
-                    store.clearTransientStateForBoardSwitch()
-                } label: { Image(systemName: "plus") }
-                .buttonStyle(.plain)
-                .help("New board in this space")
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(persistence.boards) { board in
-                        BoardRowView(
-                            board: board,
-                            isActive: store.activeBoardID == board.id,
-                            isRenaming: renameBoardID == board.id,
-                            renameDraft: $renameDraft,
-                            canDelete: persistence.boardCount() > 1,
-                            onSelect: {
-                                commitPendingRenameIfNeeded()
-                                persistence.selectBoard(id: board.id)
-                                syncStoreBoardMeta()
-                                store.clearTransientStateForBoardSwitch()
-                            },
-                            onBeginRename: {
-                                commitPendingRenameIfNeeded()
-                                renameDraft = board.name
-                                renameBoardID = board.id
-                            },
-                            onCommitRename: {
-                                persistence.renameBoard(id: board.id, name: renameDraft)
-                                renameBoardID = nil
-                                syncStoreBoardMeta()
-                            },
-                            onRequestDelete: {
-                                pendingDeleteBoardID = board.id
-                                pendingDeleteBoardName = board.name
-                            }
-                        )
-                    }
-                }
-            }
-            .frame(maxHeight: 260)
-        }
-        .padding(12)
-        .frame(width: 260)
-        .confirmationDialog(
-            "Delete \"\(pendingDeleteBoardName)\"?",
-            isPresented: Binding(
-                get: { pendingDeleteBoardID != nil },
-                set: { if !$0 { pendingDeleteBoardID = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                if let id = pendingDeleteBoardID {
-                    persistence.deleteBoard(id: id)
-                    syncStoreBoardMeta()
-                    store.clearTransientStateForBoardSwitch()
-                }
-                pendingDeleteBoardID = nil
-            }
-            Button("Cancel", role: .cancel) {
-                pendingDeleteBoardID = nil
-            }
-        } message: {
-            Text("This will remove the board and all its notes. This action cannot be undone.")
-        }
-        .glassPanel()
-    }
-
     private var showsFieldPanel: Bool {
         store.placementMode == .field || store.selectedFieldID != nil
     }
-
-    /// The space switcher. It takes the place of the panel's old static
-    /// "Whiteboards" title so the panel keeps its size: a 260pt panel with a
-    /// 260pt-tall list has no room for nested disclosure groups.
-    private var spaceMenu: some View {
-        Menu {
-            ForEach(persistence.spaces) { space in
-                Button {
-                    commitPendingRenameIfNeeded()
-                    persistence.selectSpace(id: space.id)
-                    syncStoreBoardMeta()
-                    store.clearTransientStateForBoardSwitch()
-                } label: {
-                    if space.id == persistence.activeSpaceID {
-                        Label(space.name, systemImage: "checkmark")
-                    } else {
-                        Text(space.name)
-                    }
-                }
-            }
-            Divider()
-            Button("New Space") {
-                commitPendingRenameIfNeeded()
-                persistence.createSpace()
-                syncStoreBoardMeta()
-                store.clearTransientStateForBoardSwitch()
-            }
-            Button("Rename Space…") {
-                spaceRenameDraft = persistence.activeSpaceName
-                isRenamingSpace = true
-            }
-            if persistence.spaceCount() > 1 {
-                Button("Delete Space…", role: .destructive) {
-                    isConfirmingSpaceDelete = true
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(persistence.activeSpaceName.isEmpty ? "Space" : persistence.activeSpaceName)
-                    .font(.headline)
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .alert("Rename space", isPresented: $isRenamingSpace) {
-            TextField("Name", text: $spaceRenameDraft)
-            Button("Rename") {
-                if let id = persistence.activeSpaceID {
-                    persistence.renameSpace(id: id, name: spaceRenameDraft)
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .confirmationDialog(
-            "Delete \"\(persistence.activeSpaceName)\"?",
-            isPresented: $isConfirmingSpaceDelete,
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                if let id = persistence.activeSpaceID {
-                    persistence.deleteSpace(id: id)
-                    syncStoreBoardMeta()
-                    store.clearTransientStateForBoardSwitch()
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            let count = persistence.spaces
-                .first { $0.id == persistence.activeSpaceID }?.boardCount ?? 0
-            Text("This removes the space and its \(count) board\(count == 1 ? "" : "s"), with everything on them. This action cannot be undone.")
-        }
-    }
-
 
     @ViewBuilder
     private func draftShape() -> some View {
@@ -281,159 +122,239 @@ struct WhiteboardRootView: View {
     }
 
     var body: some View {
+        // The sidebar floats over the content; it does not take a column out
+        // of it.
+        //
+        // As a column it had to reflow the whole window to appear, so showing
+        // it threw the board sideways — the canvas was genuinely a different
+        // width, so every note moved. Over the top, the board underneath never
+        // changes size and the panel simply slides in across it, which is what
+        // every other panel in the app already does.
+        ZStack(alignment: .topLeading) {
+            // `.clipped` stops the canvas *drawing* past its bounds — it
+            // places notes with `.position`, which happily puts one at a
+            // negative x when the board is panned right. It does not stop it
+            // being *clicked* there, which is why notes hidden behind the
+            // sidebar were still taking the click; `.contentShape` is what
+            // confines hit testing to the same rectangle.
+            content
+                .clipped()
+                .contentShape(Rectangle())
+
+            if !isSidebarCollapsed {
+                ProjectSidebarView(
+                    store: store,
+                    persistence: persistence,
+                    documents: documents,
+                    viewportSize: canvasSize,
+                    onBoardContextChanged: {
+                        syncStoreBoardMeta()
+                        store.clearTransientStateForBoardSwitch()
+                    }
+                )
+                .frame(width: WhiteboardStyle.sidebarWidth)
+                .glassPanel(cornerRadius: WhiteboardStyle.panelCornerRadius)
+                // Nothing passes through a panel.
+                .contentShape(Rectangle())
+                .padding(.leading, WhiteboardStyle.chromeInset)
+                .padding(.top, WhiteboardStyle.windowControlsHeight)
+                .padding(.bottom, WhiteboardStyle.chromeInset)
+                .transition(.move(edge: .leading).combined(with: .opacity))
+                .zIndex(1)
+            }
+        }
+    }
+
+    /// The board, or a document, with the floating chrome that belongs to it.
+    ///
+    /// The whole window, always: the `GeometryReader` reports the same size
+    /// whether or not the sidebar is showing, so the board's world-to-screen
+    /// sums never shift under it and a note stays where it was put.
+    private var content: some View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
-                CanvasBackgroundView(store: store)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-
-                // Fields sit behind everything: they are the ground notes stand on.
-                // This one draws itself in screen space, so it is not inside the
-                // canvas transform and its blend never scales with the zoom.
-                FieldLayerView(store: store)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .allowsHitTesting(false)
-
-                // Images stand on the fields and sit under the notes. Also a
-                // Core Animation layer, also drawn in screen space.
-                ImageLayerView(store: store)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .allowsHitTesting(false)
-
-                // Reshape / move surface. Its hit area is only the fields themselves,
-                // so clicks on empty canvas still reach the background below.
-                // Not while carrying. This layer's hit shape is the fields
-                // themselves, and its drag gesture claimed the click even
-                // though `beginFieldGesture` then declined it — so a pile of
-                // notes could not be put down inside a field at all.
-                if store.placementMode != .field, !store.isCarrying {
-                    FieldInteractionLayer(store: store)
+                if documents.openDocumentID == nil {
+                    CanvasBackgroundView(store: store)
                         .frame(width: proxy.size.width, height: proxy.size.height)
-                }
 
-                // A field's name belongs to the field, so it stays down here
-                // with it, under the notes standing in it.
-                ZStack(alignment: .topLeading) {
-                    FieldLabelsView(store: store)
-                }
-                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-                .scaleEffect(store.canvasScale , anchor: .topLeading)
-                .offset(x: store.pixelSnappedPan.width, y: store.pixelSnappedPan.height)
-                .allowsHitTesting(false)
+                    // Fields sit behind everything: they are the ground notes stand on.
+                    // This one draws itself in screen space, so it is not inside the
+                    // canvas transform and its blend never scales with the zoom.
+                    FieldLayerView(store: store)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .allowsHitTesting(false)
+
+                    // Images stand on the fields and sit under the notes. Also a
+                    // Core Animation layer, also drawn in screen space.
+                    ImageLayerView(store: store)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .allowsHitTesting(false)
+
+                    // Reshape / move surface. Its hit area is only the fields themselves,
+                    // so clicks on empty canvas still reach the background below.
+                    // Not while carrying. This layer's hit shape is the fields
+                    // themselves, and its drag gesture claimed the click even
+                    // though `beginFieldGesture` then declined it — so a pile of
+                    // notes could not be put down inside a field at all.
+                    if store.placementMode != .field, !store.isCarrying {
+                        FieldInteractionLayer(store: store)
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                    }
+
+                    // A field's name belongs to the field, so it stays down here
+                    // with it, under the notes standing in it.
+                    ZStack(alignment: .topLeading) {
+                        FieldLabelsView(store: store)
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                    .scaleEffect(store.canvasScale , anchor: .topLeading)
+                    .offset(x: store.pixelSnappedPan.width, y: store.pixelSnappedPan.height)
+                    .allowsHitTesting(false)
                 
-                // Select / move / resize, in screen space so the outline and
-                // handle keep a constant size at any zoom.
-                ImageInteractionLayer(store: store)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    // Likewise: a click on a picture while carrying means
-                    // "put them down here", not "select the picture".
-                    .allowsHitTesting(!store.isCarrying)
+                    // Select / move / resize, in screen space so the outline and
+                    // handle keep a constant size at any zoom.
+                    ImageInteractionLayer(store: store)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        // Likewise: a click on a picture while carrying means
+                        // "put them down here", not "select the picture".
+                        .allowsHitTesting(!store.isCarrying)
 
-                ZStack(alignment: .topLeading) {
-                    let w = WhiteboardStyle.noteSize.width
-                    let h = WhiteboardStyle.noteSize.height
-                    ForEach(store.noteDrawEntries) { entry in
-                        NoteCardView(store: store, entry: entry)
-                            .frame(width: w, height: h)
-                            .position(x: entry.worldTopLeft.x + w / 2, y: entry.worldTopLeft.y + h / 2)
-                            .animation(WhiteboardStyle.notePlacementAnimation, value: entry.worldTopLeft)
-                    }
-                }
-                .scaleEffect(store.canvasScale , anchor: .topLeading)
-                .offset(x: store.pixelSnappedPan.width, y: store.pixelSnappedPan.height)
-
-                // Strings, over the notes rather than under them: a string is
-                // the thing you drew between two cards, and a card that
-                // happened to be in the way used to cut it in half.
-                //
-                // Plain Shapes, not a Canvas: a Canvas clips to its own bounds,
-                // which hid links whose world coordinates fall outside the
-                // viewport rect.
-                ZStack(alignment: .topLeading) {
-                    if store.stringVisibility != .hidden {
-                        ForEach(Array(store.links.values)) { link in
-                            linkShape(for: link)
+                    ZStack(alignment: .topLeading) {
+                        let w = WhiteboardStyle.noteSize.width
+                        let h = WhiteboardStyle.noteSize.height
+                        ForEach(store.noteDrawEntries) { entry in
+                            NoteCardView(store: store, entry: entry)
+                                .frame(width: w, height: h)
+                                .position(x: entry.worldTopLeft.x + w / 2, y: entry.worldTopLeft.y + h / 2)
+                                .animation(WhiteboardStyle.notePlacementAnimation, value: entry.worldTopLeft)
                         }
-                        draftShape()
                     }
-                }
-                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-                .scaleEffect(store.canvasScale , anchor: .topLeading)
-                .offset(x: store.pixelSnappedPan.width, y: store.pixelSnappedPan.height)
-                .allowsHitTesting(false)
+                    .scaleEffect(store.canvasScale , anchor: .topLeading)
+                    .offset(x: store.pixelSnappedPan.width, y: store.pixelSnappedPan.height)
 
-                // Draft stroke, hover falloff, selection and handles — above the
-                // notes, and likewise drawn in screen space.
-                FieldOverlayView(store: store)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    // Strings, over the notes rather than under them: a string is
+                    // the thing you drew between two cards, and a card that
+                    // happened to be in the way used to cut it in half.
+                    //
+                    // Plain Shapes, not a Canvas: a Canvas clips to its own bounds,
+                    // which hid links whose world coordinates fall outside the
+                    // viewport rect.
+                    ZStack(alignment: .topLeading) {
+                        if store.stringVisibility != .hidden {
+                            ForEach(Array(store.links.values)) { link in
+                                linkShape(for: link)
+                            }
+                            draftShape()
+                        }
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                    .scaleEffect(store.canvasScale , anchor: .topLeading)
+                    .offset(x: store.pixelSnappedPan.width, y: store.pixelSnappedPan.height)
+                    .allowsHitTesting(false)
 
-                // Pins sit above the notes so they stay grabbable even where a
-                // note overlaps the picture; the hit area is only the pins
-                // themselves, so everything else falls through.
-                StringKnotOverlayView(store: store)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-
-                PinOverlayView(store: store)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                if store.placementMode == .hand, !store.isCarrying {
-                    PinInteractionLayer(store: store)
+                    // Draft stroke, hover falloff, selection and handles — above the
+                    // notes, and likewise drawn in screen space.
+                    FieldOverlayView(store: store)
                         .frame(width: proxy.size.width, height: proxy.size.height)
-                }
 
-                // Pencil: covers the notes so a stroke can be drawn straight across them.
-                if store.placementMode == .field {
-                    FieldDrawingLayer(store: store)
+                    // Pins sit above the notes so they stay grabbable even where a
+                    // note overlaps the picture; the hit area is only the pins
+                    // themselves, so everything else falls through.
+                    StringKnotOverlayView(store: store)
                         .frame(width: proxy.size.width, height: proxy.size.height)
-                }
 
-//                ActionLogView(store: store)
-                CursorModifierFollowView(
-                    cursorInRoot: store.cursorInRoot,
-                    viewportSize: proxy.size,
-                    shiftHeld: shiftHeld,
-                    commandHeld: commandHeld,
-                    optionHeld: optionHeld,
-                    isEditingNote: store.editingNoteID != nil
-                )
-                .allowsHitTesting(false)
+                    PinOverlayView(store: store)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                    if store.placementMode == .hand, !store.isCarrying {
+                        PinInteractionLayer(store: store)
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                    }
 
-                CursorToolBadgeView(store: store, viewportSize: proxy.size)
+                    // Pencil: covers the notes so a stroke can be drawn straight across them.
+                    if store.placementMode == .field {
+                        FieldDrawingLayer(store: store)
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                    }
 
-                LinkLabelsView(store: store)
+    //                ActionLogView(store: store)
+                    CursorModifierFollowView(
+                        cursorInRoot: store.cursorInRoot,
+                        viewportSize: proxy.size,
+                        shiftHeld: shiftHeld,
+                        commandHeld: commandHeld,
+                        optionHeld: optionHeld,
+                        isEditingNote: store.editingNoteID != nil
+                    )
+                    .allowsHitTesting(false)
+
+                    CursorToolBadgeView(store: store, viewportSize: proxy.size)
+
+                    LinkLabelsView(store: store)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+
+                    if let sid = store.selectedLinkID, let link = store.links[sid],
+                       let mid = store.midpoint(of: link) {
+                        LinkInlineInspector(store: store, link: link)
+                            .position(x: mid.x * store.canvasScale + store.pixelSnappedPan.width, y: mid.y * store.canvasScale + store.pixelSnappedPan.height)
+                    }
+
+                    // The note inspector, above the selected note.
+                    if let noteID = store.selectedNoteID,
+                       let note = store.activeNotesByID[noteID],
+                       let entry = store.noteDrawEntries.first(where: { $0.noteID == noteID }) {
+                        NoteInlineInspector(store: store, note: note)
+                            .position(
+                                x: (entry.worldTopLeft.x + WhiteboardStyle.noteSize.width / 2)
+                                    * store.canvasScale + store.pixelSnappedPan.width,
+                                y: entry.worldTopLeft.y * store.canvasScale
+                                    + store.pixelSnappedPan.height - 26
+                            )
+
+                        // And what it stands for, under it. Anchored at its
+                        // top so the list grows downward rather than pushing
+                        // the button off the note.
+                        if let resourceID = note.textResourceID {
+                            NoteQuotesInspector(
+                                documents: documents,
+                                resourceID: resourceID,
+                                isExpanded: $showingNoteQuotes
+                            )
+                            .position(
+                                x: (entry.worldTopLeft.x + WhiteboardStyle.noteSize.width / 2)
+                                    * store.canvasScale + store.pixelSnappedPan.width,
+                                y: (entry.worldTopLeft.y + WhiteboardStyle.noteSize.height)
+                                    * store.canvasScale + store.pixelSnappedPan.height + 26
+                            )
+                            .fixedSize()
+                        }
+                    }
+
+                    if let field = store.field(withID: store.selectedFieldID) {
+                        let box = FieldGeometry.bounds(field.ring)
+                        let centre = FieldGeometry.centroid(field.ring)
+                        FieldInlineInspector(store: store, field: field)
+                            .position(
+                                x: centre.x * store.canvasScale + store.pixelSnappedPan.width,
+                                y: box.minY * store.canvasScale + store.pixelSnappedPan.height - 36
+                            )
+                    }
+                } else if documents.openDocumentID != nil {
+                    // The document takes the window. Not a panel over the
+                    // board: the canvas and its event monitors leave the view
+                    // tree entirely, so a scroll through a transcript cannot
+                    // quietly pan a board nobody is looking at.
+                    DocumentReaderView(
+                        documents: documents,
+                        isSidebarCollapsed: $isSidebarCollapsed,
+                        onClose: { documents.closeDocument() }
+                    )
                     .frame(width: proxy.size.width, height: proxy.size.height)
-
-                if let sid = store.selectedLinkID, let link = store.links[sid],
-                   let mid = store.midpoint(of: link) {
-                    LinkInlineInspector(store: store, link: link)
-                        .position(x: mid.x * store.canvasScale + store.pixelSnappedPan.width, y: mid.y * store.canvasScale + store.pixelSnappedPan.height)
-                }
-
-                // The note inspector, above the selected note.
-                if let noteID = store.selectedNoteID,
-                   let note = store.activeNotesByID[noteID],
-                   let entry = store.noteDrawEntries.first(where: { $0.noteID == noteID }) {
-                    NoteInlineInspector(store: store, note: note)
-                        .position(
-                            x: (entry.worldTopLeft.x + WhiteboardStyle.noteSize.width / 2)
-                                * store.canvasScale + store.pixelSnappedPan.width,
-                            y: entry.worldTopLeft.y * store.canvasScale
-                                + store.pixelSnappedPan.height - 26
-                        )
-                }
-
-                if let field = store.field(withID: store.selectedFieldID) {
-                    let box = FieldGeometry.bounds(field.ring)
-                    let centre = FieldGeometry.centroid(field.ring)
-                    FieldInlineInspector(store: store, field: field)
-                        .position(
-                            x: centre.x * store.canvasScale + store.pixelSnappedPan.width,
-                            y: box.minY * store.canvasScale + store.pixelSnappedPan.height - 36
-                        )
                 }
 
                 VStack {
                     HStack {
                         Spacer()
-                        if showsFieldPanel {
+                        if showsFieldPanel, documents.openDocumentID == nil {
                             FieldControlPanel(store: store)
                                 .transition(
                                     .scale(scale: 0.94, anchor: .topTrailing)
@@ -448,168 +369,135 @@ struct WhiteboardRootView: View {
                 .animation(WhiteboardStyle.panelAnimation, value: showsFieldPanel)
 
 
-                // Boards, top left.
-                VStack(alignment: .leading) {
-                    HStack(alignment: .top, spacing: WhiteboardStyle.chromeSpacing) {
-                        roundChip(
-                            symbol: isSidebarCollapsed ? "rectangle.stack" : "rectangle.stack.fill",
-                            help: "Boards in this space"
-                        ) {
-                            withAnimation(WhiteboardStyle.panelAnimation) {
-                                isSidebarCollapsed.toggle()
+                // The one chip left at the top: the way back to the sidebar
+                // when it is hidden, and the way to hide it when it is not.
+                //
+                // The board's only. A transcript has a bar of its own and the
+                // toggle sits at the left of it, where Preview puts it —
+                // leaving this one floating over the reader as well put a chip
+                // in the middle of nothing.
+                if documents.openDocumentID == nil {
+                    VStack(alignment: .leading) {
+                        HStack {
+                            roundChip(
+                                symbol: isSidebarCollapsed ? "sidebar.left" : "sidebar.leading",
+                                help: isSidebarCollapsed ? "Show the sidebar" : "Hide the sidebar"
+                            ) {
+                                withAnimation(WhiteboardStyle.panelAnimation) {
+                                    isSidebarCollapsed.toggle()
+                                }
                             }
-                        }
-
-                        if !isSidebarCollapsed {
-                            boardListPanel
-                                .transition(
-                                    .scale(scale: 0.94, anchor: .topLeading)
-                                        .combined(with: .opacity)
-                                )
+                            Spacer(minLength: 0)
                         }
                         Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                    .padding(.horizontal, WhiteboardStyle.chromeInset)
+                    .padding(.top, WhiteboardStyle.chromeTopInset)
+                    // Out of the way of whatever is at the top left: the
+                    // window's own buttons when the sidebar is away, and the
+                    // sidebar itself when it is not.
+                    .padding(
+                        .leading,
+                        isSidebarCollapsed
+                            ? WhiteboardStyle.windowControlsWidth
+                            : WhiteboardStyle.sidebarSpace
+                    )
                 }
-                .padding(.horizontal, WhiteboardStyle.chromeInset)
-                .padding(.top, WhiteboardStyle.chromeTopInset)
 
-                // The library, bottom left, with image import beside it —
-                // adding a picture is what you do with the library open. The
-                // panel stacks above them, so the buttons keep the corner.
-                VStack(alignment: .leading, spacing: WhiteboardStyle.chromeSpacing) {
-                    Spacer(minLength: 0)
+                if documents.openDocumentID == nil {
+                    // The bottom bar. The tools are centred in the window, so the
+                    // right-hand group is laid over the top instead of sharing an
+                    // HStack with them — a spacer between the two would push the
+                    // tools off-centre by half the right group's width.
+                    VStack {
+                        Spacer(minLength: 0)
+                        ZStack {
+                            ModifierFlagsMonitor(shift: $shiftHeld, command: $commandHeld, option: $optionHeld)
+                                .frame(width: 0, height: 0)
+                                .allowsHitTesting(false)
 
-                    if !isLibraryCollapsed {
-                        LibraryPanelView(
-                            store: store,
-                            viewportSize: proxy.size,
-                            tab: $libraryTab
-                        )
-                        .transition(
-                            .scale(scale: 0.94, anchor: .bottomLeading)
-                                .combined(with: .opacity)
-                        )
-                    }
-
-                    GlassEffectContainer(spacing: WhiteboardStyle.glassContainerSpacing) {
-                        HStack(spacing: WhiteboardStyle.chromeSpacing) {
-                            roundChip(
-                                symbol: isLibraryCollapsed ? "tray.full" : "tray.full.fill",
-                                help: "Space library — drag text or images onto the board"
-                            ) {
-                                withAnimation(WhiteboardStyle.panelAnimation) {
-                                    isLibraryCollapsed.toggle()
-                                }
-                            }
-                            roundChip(
-                                symbol: "photo.badge.plus",
-                                help: "Add an image — or drop a file on the canvas, or paste one (⌘V)"
-                            ) {
-                                store.presentImageImporter(
-                                    atWorld: store.viewportCenterWorld(viewportSize: proxy.size)
-                                )
-                            }
-                            Spacer(minLength: 0)
-                        }
-                    }
-                }
-                .padding(.horizontal, WhiteboardStyle.chromeInset)
-                .padding(.bottom, WhiteboardStyle.chromeInset)
-
-                // The bottom bar. The tools are centred in the window, so the
-                // right-hand group is laid over the top instead of sharing an
-                // HStack with them — a spacer between the two would push the
-                // tools off-centre by half the right group's width.
-                VStack {
-                    Spacer(minLength: 0)
-                    ZStack {
-                        ModifierFlagsMonitor(shift: $shiftHeld, command: $commandHeld, option: $optionHeld)
-                            .frame(width: 0, height: 0)
-                            .allowsHitTesting(false)
-
-                        GlassEffectContainer(spacing: WhiteboardStyle.glassContainerSpacing) {
-                            HStack(spacing: WhiteboardStyle.chromeSpacing) {
-                            // The hand leads the row because it is where you
-                            // come back to: the note and field tools return
-                            // here once they have made something, and so does
-                            // Escape.
-                            HandToolChip(
-                                isActive: store.placementMode == .hand,
-                                isCarrying: store.isCarrying
-                            ) {
-                                store.enterHandMode()
-                            }
-
-                            ToolSwatchRow(
-                                symbols: .note,
-                                colours: WhiteboardStyle.noteBackgrounds,
-                                picked: store.noteColourPicked,
-                                isActive: store.placementMode == .note,
-                                help: "Note — click the canvas to place one (1 · 2 · 3)"
-                            ) { store.pickNoteColour($0) }
-
-                            ToolSwatchRow(
-                                symbols: .string,
-                                colours: WhiteboardStyle.stringColors,
-                                picked: store.stringColourPicked,
-                                isActive: store.placementMode == .string,
-                                help: "String — click two notes to link them (⌘1 · ⌘2 · ⌘3)"
-                            ) { store.pickStringColour($0) }
-
-                            // Picking a field colour takes up the pencil; picking a note
-                            // or string colour puts it back down.
-                            ToolSwatchRow(
-                                symbols: .field,
-                                colours: WhiteboardStyle.fieldFills,
-                                picked: store.fieldColourPicked,
-                                isActive: store.placementMode == .field,
-                                help: "Field — drag to draw a zone (⌥1 · ⌥2 · ⌥3)"
-                            ) { store.pickFieldColour($0) }
-
-                            }
-                        }
-
-                        HStack {
-                            Spacer(minLength: 0)
                             GlassEffectContainer(spacing: WhiteboardStyle.glassContainerSpacing) {
                                 HStack(spacing: WhiteboardStyle.chromeSpacing) {
-                                    Button {
-                                        store.animateZoomReset(viewportSize: proxy.size)
-                                    } label: {
-                                        Label(
-                                            "\(Int(store.canvasScale * 100))%",
-                                            systemImage: "plus.magnifyingglass"
-                                        )
-                                        .font(.system(size: WhiteboardStyle.toolbarSymbolSize - 4, weight: .semibold))
-                                        .padding(.horizontal, 14)
-                                        .frame(height: WhiteboardStyle.toolbarChipHeight)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help("Reset zoom to 100% (viewport center)")
-                                    .contentShape(.capsule)
-                                    // The effect first, then the ID naming it.
-                                    .chromeChip(in: .capsule)
-                                    .glassEffectID("zoom", in: keyboardHints)
+                                // The hand leads the row because it is where you
+                                // come back to: the note and field tools return
+                                // here once they have made something, and so does
+                                // Escape.
+                                HandToolChip(
+                                    isActive: store.placementMode == .hand,
+                                    isCarrying: store.isCarrying
+                                ) {
+                                    store.enterHandMode()
+                                }
 
-                                    roundChip(
-                                        symbol: store.stringVisibility.symbolName,
-                                        help: "Toggle strings: Hidden / Dimmed / Full"
-                                    ) {
-                                        store.cycleStringVisibility()
-                                    }
+                                ToolSwatchRow(
+                                    symbols: .note,
+                                    colours: WhiteboardStyle.noteBackgrounds,
+                                    picked: store.noteColourPicked,
+                                    isActive: store.placementMode == .note,
+                                    help: "Note — click the canvas to place one (1 · 2 · 3)"
+                                ) { store.pickNoteColour($0) }
 
-                                    HomeCompassHUD(store: store, viewportSize: proxy.size)
+                                ToolSwatchRow(
+                                    symbols: .string,
+                                    colours: WhiteboardStyle.stringColors,
+                                    picked: store.stringColourPicked,
+                                    isActive: store.placementMode == .string,
+                                    help: "String — click two notes to link them (⌘1 · ⌘2 · ⌘3)"
+                                ) { store.pickStringColour($0) }
+
+                                // Picking a field colour takes up the pencil; picking a note
+                                // or string colour puts it back down.
+                                ToolSwatchRow(
+                                    symbols: .field,
+                                    colours: WhiteboardStyle.fieldFills,
+                                    picked: store.fieldColourPicked,
+                                    isActive: store.placementMode == .field,
+                                    help: "Field — drag to draw a zone (⌥1 · ⌥2 · ⌥3)"
+                                ) { store.pickFieldColour($0) }
+
+                                }
+                            }
+
+                            HStack {
+                                Spacer(minLength: 0)
+                                GlassEffectContainer(spacing: WhiteboardStyle.glassContainerSpacing) {
+                                    HStack(spacing: WhiteboardStyle.chromeSpacing) {
+                                        Button {
+                                            store.animateZoomReset(viewportSize: proxy.size)
+                                        } label: {
+                                            Label(
+                                                "\(Int(store.canvasScale * 100))%",
+                                                systemImage: "plus.magnifyingglass"
+                                            )
+                                            .font(.system(size: WhiteboardStyle.toolbarSymbolSize - 4, weight: .semibold))
+                                            .padding(.horizontal, 14)
+                                            .frame(height: WhiteboardStyle.toolbarChipHeight)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Reset zoom to 100% (viewport center)")
+                                        .contentShape(.capsule)
+                                        // The effect first, then the ID naming it.
+                                        .chromeChip(in: .capsule)
+                                        .glassEffectID("zoom", in: keyboardHints)
+
+                                        roundChip(
+                                            symbol: store.stringVisibility.symbolName,
+                                            help: "Toggle strings: Hidden / Dimmed / Full"
+                                        ) {
+                                            store.cycleStringVisibility()
+                                        }
+
+                                        HomeCompassHUD(store: store, viewportSize: proxy.size)
+                                    }
                                 }
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, WhiteboardStyle.chromeInset)
+                    .padding(.bottom, WhiteboardStyle.chromeInset)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, WhiteboardStyle.chromeInset)
-                .padding(.bottom, WhiteboardStyle.chromeInset)
-
 
                 // Debug HUD — toggled from the Developer menu (⇧⌘D).
                 if showDebugHUD {
@@ -649,13 +537,21 @@ struct WhiteboardRootView: View {
                 return true
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .onChange(of: proxy.size, initial: true) { _, size in canvasSize = size }
             .background {
+                // Only while the board is what the window is showing. These
+                // are window-wide event monitors, not view gestures, so
+                // leaving them installed let a scroll through a transcript pan
+                // a board nobody was looking at, and gave the board's
+                // shortcuts first refusal on every key.
                 ZStack {
-                    CanvasCursorMonitor(store: store)
-                    CanvasRightClickMonitor(store: store)
-                    CanvasScrollPanMonitor(store: store)
-                    CanvasPinchZoomMonitor(store: store)
-                    CanvasKeyboardCycleMonitor(store: store)
+                    if documents.openDocumentID == nil {
+                        CanvasCursorMonitor(store: store)
+                        CanvasRightClickMonitor(store: store)
+                        CanvasScrollPanMonitor(store: store)
+                        CanvasPinchZoomMonitor(store: store)
+                        CanvasKeyboardCycleMonitor(store: store)
+                    }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
             }
@@ -672,9 +568,6 @@ struct WhiteboardRootView: View {
             }
         }
         .ignoresSafeArea()
-        .onChange(of: renameBoardID) { _, id in
-            store.isBoardListRenaming = (id != nil)
-        }
         .onAppear {
             store.attachUndoManager(undoManager)
             // Locating a use on another board switches to it, which needs the
@@ -694,9 +587,33 @@ struct WhiteboardRootView: View {
             store.persistence = persistence
             persistence.configure(context: modelContext)
             persistence.bootstrap()
+            documents.configure(context: modelContext)
+            // The library owns its lists, so coding tells it to reload rather
+            // than reaching into them. Both halves: a code made while reading
+            // is a new text resource, not only a new count.
+            documents.onExcerptsChanged = {
+                store.reloadTextResources()
+                store.rebuildExcerptCounts()
+            }
+            // And the other way: renaming, recolouring or nesting a code in the
+            // sidebar, or editing a code note on a board, has to reach the
+            // codebook the sidebar is drawing.
+            store.onTextResourcesChanged = { documents.loadCodes() }
+            documents.setSpace(persistence.activeSpaceID)
+            store.rebuildExcerptCounts()
             syncStoreBoardMeta()
             store.canvasPan = persistence.activeCanvasPan
             store.canvasScale = persistence.activeCanvasScale
+        }
+        .onChange(of: persistence.activeSpaceID) { _, spaceID in
+            documents.setSpace(spaceID)
+        }
+        .onChange(of: store.selectedNoteID) { _, _ in showingNoteQuotes = false }
+        // Editing a code note on a board renames the code. Catching it when the
+        // editing ends rather than on the published text, which changes on
+        // every keystroke and would refetch the whole codebook per character.
+        .onChange(of: store.editingNoteID) { _, editing in
+            if editing == nil { documents.loadCodes() }
         }
         .onChange(of: shiftHeld) { _, held in
             store.isFieldPrecisionHeld = held
@@ -729,78 +646,6 @@ struct WhiteboardRootView: View {
         store.loadPinsForActiveBoard()
     }
 
-    /// Commits any in-progress inline board rename (e.g. before selecting another board or starting a new rename).
-    private func commitPendingRenameIfNeeded() {
-        guard let id = renameBoardID else { return }
-        persistence.renameBoard(id: id, name: renameDraft)
-        renameBoardID = nil
-        syncStoreBoardMeta()
-    }
-}
-
-// MARK: - Board list row
-
-private struct BoardRowView: View {
-    let board: BoardSummary
-    let isActive: Bool
-    let isRenaming: Bool
-    @Binding var renameDraft: String
-    let canDelete: Bool
-    let onSelect: () -> Void
-    let onBeginRename: () -> Void
-    let onCommitRename: () -> Void
-    let onRequestDelete: () -> Void
-
-    @FocusState private var renameFocused: Bool
-
-    var body: some View {
-        HStack(spacing: 8) {
-            if isRenaming {
-                TextField("Name", text: $renameDraft)
-                    .textFieldStyle(.plain)
-                    .focused($renameFocused)
-                    .onSubmit(onCommitRename)
-                    .onAppear { renameFocused = true }
-                    .onChange(of: renameFocused) { _, focused in
-                        if !focused && isRenaming {
-                            onCommitRename()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Text(board.name)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Image(systemName: "square.on.square")
-                .foregroundStyle(.secondary)
-            Text("\(board.noteCount)")
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-        }
-        .padding(8)
-        .contentShape(Rectangle())
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(isActive ? Color.white.opacity(0.14) : Color.clear)
-        )
-        .onTapGesture {
-            if isRenaming { return }
-            onSelect()
-        }
-        .contextMenu {
-            Button {
-                onBeginRename()
-            } label: {
-                Label("Rename", systemImage: "pencil")
-            }
-            Button(role: .destructive) {
-                onRequestDelete()
-            } label: {
-                Label("Delete", systemImage: "trash")
-            }
-            .disabled(!canDelete)
-        }
-    }
 }
 
 // MARK: - Home / compass HUD

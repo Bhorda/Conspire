@@ -271,6 +271,79 @@ struct NoteCardView: View {
 /// the only object on the canvas without a selection, which is why their
 /// controls had nowhere else to live. Now they have one, like fields, strings
 /// and images.
+/// What a code note is holding, under the note.
+///
+/// The sibling of `NoteInlineInspector` above it, in the same glass, because a
+/// note made from a code is two things at once: words you can move around a
+/// board, and a claim with evidence underneath it. The inspector above acts on
+/// the card; this one acts on what the card stands for.
+///
+/// It appears only when there is something to show. Every note is a text
+/// resource, so a button saying "show quotes" on a note nobody has coded
+/// anything to would be on every note on every board, saying nothing.
+struct NoteQuotesInspector: View {
+    @ObservedObject var documents: DocumentStore
+    let resourceID: UUID
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        let quotes = documents.quotes(ofCode: resourceID)
+        if !quotes.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    withAnimation(.easeOut(duration: 0.14)) { isExpanded.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "text.quote")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(isExpanded ? "Hide quotes" : "Show quotes")
+                            .font(.system(size: 11, weight: .medium))
+                        Text("\(quotes.count)")
+                            .font(.system(size: 10, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .glassCapsule()
+
+                if isExpanded {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(quotes) { quote in
+                            Button {
+                                documents.reveal(quote)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(quote.quotedText)
+                                        .font(.system(size: 11))
+                                        .italic()
+                                        .lineLimit(3)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Text(quote.documentName)
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .insetControl(minimumRadius: 7, fill: 0.05)
+                            .help("Open \(quote.documentName) at this quote")
+                        }
+                    }
+                    .padding(10)
+                    .frame(width: 260)
+                    .glassPanel(cornerRadius: WhiteboardStyle.inspectorCornerRadius)
+                }
+            }
+        }
+    }
+}
+
 struct NoteInlineInspector: View {
     @ObservedObject var store: WhiteboardStore
     let note: NoteRender

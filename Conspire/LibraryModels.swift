@@ -77,6 +77,22 @@ final class TextResourceEntity {
     /// always blue", and adding a column later is the expensive part.
     var category: String?
     var colour: Int?
+    /// What these words are taken to mean, when somebody has bothered to say.
+    ///
+    /// A codebook calls this a code definition, and deliberately nothing here
+    /// does: a text resource is reusable words, and a resource with a
+    /// definition is not a different kind of thing, just one whose author
+    /// wanted to pin down what it covers.
+    var definition: String?
+    /// The resource this one sits under, if any.
+    ///
+    /// A plain id and not a relationship, like every other link in this store,
+    /// which means nothing stops a cycle but the code that writes it — see
+    /// `setTextResourceParent`. In a codebook this is how a theme comes to
+    /// have codes under it, built by dragging one onto another rather than
+    /// declared up front, because in inductive work the themes are the last
+    /// thing you know.
+    var parentID: UUID?
     var createdAt: Date
     var updatedAt: Date
 
@@ -86,6 +102,8 @@ final class TextResourceEntity {
         text: String,
         category: String? = nil,
         colour: Int? = nil,
+        definition: String? = nil,
+        parentID: UUID? = nil,
         createdAt: Date = .now,
         updatedAt: Date = .now
     ) {
@@ -94,6 +112,8 @@ final class TextResourceEntity {
         self.text = text
         self.category = category
         self.colour = colour
+        self.definition = definition
+        self.parentID = parentID
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -118,6 +138,7 @@ struct TextResource: Identifiable, Equatable {
     var text: String
     var category: String?
     var colour: Int?
+    var parentID: UUID?
     var createdAt: Date
 }
 
@@ -148,6 +169,13 @@ extension ImageResourceEntity {
 
 extension TextResourceEntity {
     func toResource() -> TextResource {
-        TextResource(id: id, text: text, category: category, colour: colour, createdAt: createdAt)
+        TextResource(
+            id: id,
+            text: text,
+            category: category,
+            colour: colour,
+            parentID: parentID,
+            createdAt: createdAt
+        )
     }
 }

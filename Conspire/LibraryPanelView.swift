@@ -216,16 +216,38 @@ struct LibraryPanelView: View {
                     // The cached count, not a fetch: this body runs for every
                     // row on every render, and every note is an item now.
                     let count = store.textUseCount(resource.id)
+                    let excerpts = store.excerptCount(resource.id)
                     HStack(alignment: .top, spacing: 6) {
+                        // A code's colour, where it has one. The same colour
+                        // the gutter draws it in, so the codebook and the
+                        // transcript agree at a glance.
+                        if let colour = resource.colour {
+                            Circle()
+                                .fill(WhiteboardStyle.codeColour(colour))
+                                .frame(width: 6, height: 6)
+                                .padding(.top, 4)
+                        }
                         Text(resource.text)
                             .font(.system(size: 11))
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                        // Two different facts, so two different marks: how
+                        // much of the data says this, and how many places on
+                        // the boards are showing it.
+                        if excerpts > 0 {
+                            Label("\(excerpts)", systemImage: "quote.opening")
+                                .labelStyle(.titleAndIcon)
+                                .font(.system(size: 9, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .help("\(excerpts) coded in documents")
+                        }
                         if count > 0 {
                             Text("\(count)")
                                 .font(.system(size: 9, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
+                                .help("On \(count) place\(count == 1 ? "" : "s") on the boards")
                         }
                     }
                     .padding(.horizontal, 7)

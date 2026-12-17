@@ -55,6 +55,11 @@ final class NoteEntity {
     var textResourceID: UUID?
     /// SF Symbol drawn faintly behind the text. nil means none.
     var stamp: String?
+    /// Set when this note is a quote lifted from a document. The third way a
+    /// note can get its words, and the only one that is read-only: an excerpt
+    /// note shows what the transcript says, so there is nowhere on the board
+    /// to edit a participant into saying something else.
+    var excerptID: UUID?
     var board: BoardEntity?
 
     init(
@@ -63,6 +68,7 @@ final class NoteEntity {
         colour: Int = 0,
         textResourceID: UUID? = nil,
         stamp: String? = nil,
+        excerptID: UUID? = nil,
         board: BoardEntity? = nil
     ) {
         self.id = id
@@ -70,6 +76,7 @@ final class NoteEntity {
         self.colour = colour
         self.textResourceID = textResourceID
         self.stamp = stamp
+        self.excerptID = excerptID
         self.board = board
     }
 }
